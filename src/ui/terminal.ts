@@ -68,6 +68,7 @@ export async function runChat(
     switch (kind) {
       case "model":
         await chat.selectModel(value);
+        if (!screen.model) turns.refreshTitle();
         break;
       case "effort":
         await chat.setEffort(value);

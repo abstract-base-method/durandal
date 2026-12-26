@@ -37,6 +37,7 @@ export interface ActiveSession {
 }
 
 export interface Runtime {
+  models: Models;
   decision: DecisionModel;
   permissions: Approvals;
   questions: Questions;
@@ -116,6 +117,7 @@ export async function createRuntime(
     register();
   };
   return {
+    models,
     decision,
     permissions,
     questions,

@@ -48,6 +48,7 @@ export interface Chat {
   stream(update: (text: string) => void): () => void;
   onToolsChanged(update: () => void): () => void;
   history(): Promise<Line[]>;
+  requestTitle(history: readonly Line[], signal: AbortSignal): Promise<string | undefined>;
   newSession(): Promise<void>;
   reset(name?: string): Promise<void>;
   send(text: string): Promise<void>;

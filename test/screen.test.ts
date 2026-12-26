@@ -43,6 +43,23 @@ test("only the transcript scrolls and incoming text preserves a manual scroll po
   assert.match(tui.frame().join("\n"), /Streaming response/);
 });
 
+test("the session title stays on one safe header row alongside the decision model", (t: TestContext): void => {
+  const tui = new TestScreen(new VirtualTerminal());
+  const screen = new Screen(tui, "resume-id");
+  screen.model = "provider/chat";
+  screen.decisionModel = "provider/review";
+  screen.setTitle(`Audit\n\x1b]52;c;SGVsbG8=\x07 files ${"日本語".repeat(30)}`);
+  tui.start();
+  t.after((): void => tui.stop({ preserveScreen: true }));
+  const rows = tui.frame();
+  assert.match(rows[0] ?? "", /resume-id/);
+  assert.match(rows[1] ?? "", /Decision model · provider\/review/);
+  assert.match(rows[2] ?? "", /Audit files 日本語/);
+  assert.ok(visibleWidth(rows[2] ?? "") <= tui.terminal.columns);
+  assert.match(rows[3] ?? "", /^─+$/);
+  assert.doesNotMatch(tui.getScreenLines().join(""), /]52;/);
+});
+
 test("multiline prompts and Markdown fit narrow and wide terminals", (): void => {
   const screen = new Screen(new TuiAltScreen(new VirtualTerminal()), "test");
   screen.model = "provider/long-model-id";

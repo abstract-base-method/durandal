@@ -23,6 +23,7 @@ export class Screen {
   readonly files: FileCompletion;
   private filePickerVisible = false;
   private session: string;
+  private title = "";
   model: string | undefined;
   decisionModel: string | undefined;
   private decisionSource: string | undefined;
@@ -48,19 +49,25 @@ export class Screen {
     const header = {
       render: (width: number): string[] => {
         const mode = this.mode === "allow-all" ? style.warning(this.mode) : dim(this.mode);
-        const title = ` ${style.success("›_")} ${style.heading(bold("Durandal"))}  ${dim("·")}  ${mode}  `;
+        const prefix = ` ${style.success("›_")} ${style.heading(bold("Durandal"))}  ${dim("·")}  ${mode}  `;
         const effort = this.model ? dim(` · effort ${this.effort}`) : "";
         const suffix = `${effort}  ${dim(this.session)}`;
-        const available = Math.max(1, width - visibleWidth(title + suffix));
+        const available = Math.max(1, width - visibleWidth(prefix + suffix));
         const model = this.model
           ? accent(truncateToWidth(clean(this.model), available))
           : dim("No model selected");
-        const first = truncateToWidth(`${title}${model}${suffix}`, width);
+        const first = truncateToWidth(`${prefix}${model}${suffix}`, width);
         const rule = style.rule("─".repeat(width));
-        if (!this.decisionModel) return [first, rule, ""];
-        const source = this.decisionSource ? dim(` · ${this.decisionSource}`) : "";
-        const decision = dim(" Decision model · ") + accent(clean(this.decisionModel)) + source;
-        return [first, truncateToWidth(decision, width), rule];
+        const rows = [first];
+        if (this.decisionModel) {
+          const source = this.decisionSource ? dim(` · ${this.decisionSource}`) : "";
+          const decision = dim(" Decision model · ") + accent(clean(this.decisionModel)) + source;
+          rows.push(truncateToWidth(decision, width));
+        }
+        if (this.title) rows.push(truncateToWidth(` ${bold(this.title)}`, width));
+        rows.push(rule);
+        if (rows.length < 3) rows.push("");
+        return rows;
       },
       invalidate: (): void => {},
     };
@@ -72,7 +79,7 @@ export class Screen {
     this.layout = new VStack([
       {
         component: header,
-        basis: 3,
+        basis: "auto",
         visible: ({ height }: { height: number }): boolean => height >= 10,
       },
       { component: this.scroll, basis: 0, grow: 1, minSize: 1 },
@@ -80,6 +87,13 @@ export class Screen {
     ]);
     tui.setLayoutRoot(this.layout);
     tui.setFocus(this.composer.editor);
+  }
+
+  setTitle(text: string): void {
+    const title = clean(text).replace(/\s+/gu, " ").trim();
+    if (text && !title) return;
+    this.title = title;
+    this.tui.requestRender();
   }
 
   syncSettings(chat: Chat): void {

@@ -79,18 +79,24 @@ test("completed tool turns collapse and remain keyboard accessible", {
 }, async (t: TestContext): Promise<void> => {
   const faux = fauxProvider({ models: [{ id: "tools" }], tokensPerSecond: 100000 });
   faux.setResponses([
+    fauxAssistantMessage("New coding session"),
     fauxAssistantMessage(fauxUse("read_file", { path: "package.json" }), { stopReason: "toolUse" }),
     fauxAssistantMessage(fauxUse("read_file", { path: "missing-file" }), { stopReason: "toolUse" }),
     fauxAssistantMessage("Finished reading"),
+    fauxAssistantMessage("Reading project files"),
     fauxAssistantMessage("No more calls"),
+    fauxAssistantMessage("", { stopReason: "error", errorMessage: "Title failed" }),
   ]);
   const { terminal, running, frame, submit } = await startTerminal(
     t,
     faux.provider,
     `${faux.provider.id}/tools`,
   );
+  await t.waitFor((): void => assert.match(frame(), /New coding session/));
   submit("read both files");
   await t.waitFor((): void => assert.match(frame(), /Executed 2 tools - turn duration \d+s/));
+  await t.waitFor((): void => assert.match(frame(), /Reading project files/));
+  assert.doesNotMatch(frame(), /New coding session/);
   assert.match(frame(), /Finished reading/);
   assert.doesNotMatch(frame(), /read_file/);
   terminal.input("\x0f");
@@ -101,7 +107,9 @@ test("completed tool turns collapse and remain keyboard accessible", {
   await t.waitFor((): void => {
     const view = frame();
     assert.match(view, /No more calls/);
-    assert.doesNotMatch(view, /Working|Executed 0 tools|read_file/);
+    assert.equal(faux.state.callCount, 7);
+    assert.match(view, /Reading project files/);
+    assert.doesNotMatch(view, /Working|Executed 0 tools|read_file|Title failed/);
   });
   submit("/quit");
   await running;
@@ -112,9 +120,13 @@ test("queued prompts run in order, preserve drafts and stop on failure", {
 }, async (t: TestContext): Promise<void> => {
   const faux = fauxProvider({ models: [{ id: "queue" }], tokensPerSecond: 100000 });
   faux.setResponses([
+    fauxAssistantMessage("Fresh chat"),
     fauxAssistantMessage("one"),
+    fauxAssistantMessage("Initial task"),
     fauxAssistantMessage("two"),
+    fauxAssistantMessage("Follow up"),
     fauxAssistantMessage("three"),
+    fauxAssistantMessage("All tasks complete"),
     fauxAssistantMessage("", { stopReason: "error", errorMessage: "Invalid API key" }),
   ]);
   const { terminal, chat, running, frame, submit } = await startTerminal(
@@ -132,6 +144,7 @@ test("queued prompts run in order, preserve drafts and stop on failure", {
   await t.waitFor((): void => {
     const view = frame();
     assert.match(view, /• three/);
+    assert.match(view, /All tasks complete/);
     assert.doesNotMatch(view, /Working/);
   });
   assert.match(frame(), /› x/);
@@ -146,7 +159,7 @@ test("queued prompts run in order, preserve drafts and stop on failure", {
   submit("broken");
   submit("unsent");
   await t.waitFor((): void => assert.match(frame(), /Canceled 1 queued/));
-  assert.equal(faux.state.callCount, 4);
+  assert.equal(faux.state.callCount, 8);
   terminal.input("\x1b[A");
   assert.match(frame(), /› unsent/);
   terminal.input("\x1b");
@@ -185,12 +198,14 @@ test("login selects a new model, completes a reviewed goal and resets the chat",
     tokensPerSecond: 100000,
   });
   const name = `${faux.provider.id}/example`;
+  faux.setResponses([fauxAssistantMessage("Ready to work")]);
   const { terminal, chat, running, frame, submit } = await startTerminal(t, {
     ...faux.provider,
     name: "Durandal Local",
     auth: { apiKey: envApiKeyAuth("Durandal Local API key", []) },
   });
   assert.ok(!chat.catalog.includes(name));
+  assert.equal(faux.state.callCount, 0);
   submit("/login durandal-local");
   await t.waitFor((): void => assert.match(frame(), /Durandal Local/));
   terminal.input("\r");
@@ -204,6 +219,7 @@ test("login selects a new model, completes a reviewed goal and resets the chat",
   });
   terminal.input("\r");
   await t.waitFor((): void => assert.equal(chat.model, name));
+  await t.waitFor((): void => assert.match(frame(), /Ready to work/));
   submit("/permissions deny-all");
   assert.equal(chat.permissions.mode, "deny-all");
   submit("/effort high");
@@ -211,13 +227,18 @@ test("login selects a new model, completes a reviewed goal and resets the chat",
   faux.setResponses([
     fauxAssistantMessage("Finished"),
     fauxAssistantMessage('{"status":"complete"}'),
+    fauxAssistantMessage("Local execution"),
+    fauxAssistantMessage("Clean slate"),
   ]);
   submit("/goal Run locally");
   await t.waitFor((): void => assert.match(frame(), /Goal complete/));
-  assert.equal(faux.state.callCount, 2);
+  await t.waitFor((): void => assert.match(frame(), /Local execution/));
+  assert.equal(faux.state.callCount, 4);
   assert.match(frame(), /Finished/);
   const original = chat.session;
   submit("/clear");
+  await t.waitFor((): void => assert.match(frame(), /Clean slate/));
+  assert.doesNotMatch(frame(), /Local execution/);
   await t.waitFor((): void => assert.doesNotMatch(frame(), /Working|Finished|Run locally/));
   assert.deepEqual(terminal.notifications, ["\x1b]9;Durandal: Turn complete\x07"]);
   assert.equal(terminal.statuses.at(-1)?.state, "idle");
@@ -226,18 +247,23 @@ test("login selects a new model, completes a reviewed goal and resets the chat",
   assert.equal(chat.permissions.mode, "deny-all");
   faux.appendResponses([
     fauxAssistantMessage("Before switch"),
+    fauxAssistantMessage("Previous task"),
+    fauxAssistantMessage("New session"),
     fauxAssistantMessage("After switch"),
+    fauxAssistantMessage("Current task"),
   ]);
   submit("first");
   await t.waitFor((): void => {
     const view = frame();
     assert.match(view, /Before switch/);
+    assert.match(view, /Previous task/);
     assert.doesNotMatch(view, /Working/);
   });
   submit("/new");
   await t.waitFor((): void => {
     const view = frame();
-    assert.doesNotMatch(view, /Working|Before switch/);
+    assert.match(view, /New session/);
+    assert.doesNotMatch(view, /Working|Before switch|Previous task/);
     assert.notEqual(chat.session, original);
     assert.ok(view.includes(chat.session), view);
   });
@@ -250,6 +276,7 @@ test("login selects a new model, completes a reviewed goal and resets the chat",
   await t.waitFor((): void => {
     const view = frame();
     assert.match(view, /After switch/);
+    assert.match(view, /Current task/);
     assert.doesNotMatch(view, /Working/);
   });
   submit("/quit");
