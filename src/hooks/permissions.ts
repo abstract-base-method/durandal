@@ -4,7 +4,7 @@ import { copyJson } from "@earendil-works/chord/json";
 import type { ToolHooks } from "@earendil-works/pi-durable";
 import type { Approvals } from "./approvals.ts";
 import { canonicalPath } from "./canonical-path.ts";
-import { blanketModes, type Policy, permissionModes, policyRule } from "./policy.ts";
+import { blanketModes, defaultPolicy, type Policy, permissionModes, policyRule } from "./policy.ts";
 import { SessionGrants, type Target } from "./session-grants.ts";
 
 export class Permissions implements Approvals {
@@ -16,7 +16,7 @@ export class Permissions implements Approvals {
   prompt: Approvals["prompt"];
   changed?: () => void;
 
-  constructor(policy: Policy = { mode: "ask" }, base: string = process.cwd()) {
+  constructor(policy: Policy = defaultPolicy(), base: string = process.cwd()) {
     this.base = realpathSync(base);
     this.initial = policy;
     this.policy = policy;

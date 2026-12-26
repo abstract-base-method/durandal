@@ -19,6 +19,9 @@
 ## Show the logo at startup (true or false).
 # launchLogo = true
 
+## Send terminal notifications for questions, tool approvals and completed turns.
+# notifications = true
+
 ## Choose a built-in theme or the name of a custom theme defined below.
 ##   "eldritch"
 ##   "system"           Use terminal colors.
@@ -34,24 +37,25 @@
 ##   "allow-from-base"  Allow paths within the launch directory and ask otherwise.
 ##   "deny-all"         Block all tools.
 ##   "allow-all"        Allow all tools without asking.
-##   "by-tool"          Use the rules in [tools]. Unlisted tools default to "ask".
-# permissions = "ask"
+##   "by-tool"          Use the rules in [tools] (default mode).
+# permissions = "by-tool"
 
-## To set individual rules, set permissions to "by-tool" above and uncomment [tools].
+## To override the defaults below, uncomment [tools] and the rules you want to change.
+## Setting permissions = "by-tool" explicitly makes unlisted tools default to "ask".
 ## Each rule accepts one of the following values.
 ##   "ask"              Ask before running this tool.
 ##   "allow-from-base"  Allow paths within the launch directory and ask otherwise.
 ##   "deny"             Block this tool.
 ##   "allow"            Allow this tool without asking.
 # [tools]
-# read_file = "ask"
+# read_file = "allow-from-base"
 # write_file = "ask"
-# read_content = "ask"
+# read_content = "allow-from-base"
 # write_content = "ask"
-# list_directory = "ask"
-# search_directory = "ask"
+# list_directory = "allow-from-base"
+# search_directory = "allow-from-base"
 # create_directory = "ask"
-# question = "ask"
+# question = "allow"
 # subagent = "ask"
 # list_containers = "ask"
 # launch_container = "ask"

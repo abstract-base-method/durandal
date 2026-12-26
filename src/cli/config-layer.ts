@@ -40,6 +40,7 @@ const schema = obj({
   theme: opt(str({ minLength: 1 })),
   themes: opt(map(customTheme)),
   launchLogo: opt(bool()),
+  notifications: opt(bool()),
   maxConcurrentCompletions: opt(int({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER })),
   permissions: opt(permissionModeSchema),
   tools: opt(map(toolRuleSchema)),
@@ -68,7 +69,8 @@ export function overlay(base: Config, value: unknown): Config {
   for (const name of Object.keys(tools ?? {})) {
     if (!toolNames.has(name)) throw new Error(`Unknown tool: ${name}.`);
   }
-  if (merged.permissions === "by-tool") return { ...merged, tools: { ...inherited, ...tools } };
+  if (merged.permissions === undefined || merged.permissions === "by-tool")
+    return { ...merged, tools: { ...inherited, ...tools } };
   if (tools) throw new Error('tools requires permissions = "by-tool".');
   // A change to a blanket policy discards earlier grants, even if a later layer switches back.
   return merged;

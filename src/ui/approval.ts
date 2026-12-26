@@ -8,6 +8,7 @@ import {
   wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
 import { style } from "./style.ts";
+import type { TerminalStatus } from "./terminal-status.ts";
 
 const { accent, bold, clean, dim } = style;
 
@@ -27,6 +28,7 @@ export async function requestApproval(
   signal?: AbortSignal,
   agent: string = "root",
   base?: string,
+  status?: TerminalStatus,
 ): Promise<Approval> {
   if (signal?.aborted) return "deny";
   const answer = Promise.withResolvers<Approval>();
@@ -91,9 +93,11 @@ export async function requestApproval(
   const overlay = tui.showOverlay(dialog, { width: "100%" });
   signal?.addEventListener("abort", deny, { once: true });
   try {
+    status?.block("permission");
     return await answer.promise;
   } finally {
     signal?.removeEventListener("abort", deny);
     overlay.hide();
+    status?.unblock();
   }
 }

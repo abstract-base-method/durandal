@@ -16,6 +16,47 @@ async function projectWithNotes(t: TestContext): Promise<string> {
   return project;
 }
 
+test("defaults allow local reads and ask for external reads, writes and subagents", async (t: TestContext): Promise<void> => {
+  const project = await projectWithNotes(t);
+  const outside = await projectWithNotes(t);
+  await symlink(outside, join(project, "link"));
+  const { chat, invoke } = await toolFixture(t, { project });
+  const prompts: string[] = [];
+  chat.permissions.prompt = async (call: ToolHookCall): Promise<Approval> => {
+    prompts.push(call.name);
+    return "deny";
+  };
+  const path = "first.txt";
+  const range = { startLine: 1, endLine: 1 };
+  const query = { target: "name", pattern: "first" };
+  assert.equal(await invoke("read_file", { path }), "first\n");
+  assert.equal(await invoke("read_content", { path, ...range }), "first\n");
+  assert.match(await invoke("list_directory", { path: "." }), /first\.txt/);
+  assert.match(await invoke("search_directory", { path: ".", ...query }), /first\.txt/);
+  assert.deepEqual(prompts, []);
+
+  const external = "link/first.txt";
+  assert.match(await invoke("read_file", { path: external }), /denied/);
+  assert.match(await invoke("read_content", { path: external, ...range }), /denied/);
+  assert.match(await invoke("list_directory", { path: "link" }), /denied/);
+  assert.match(await invoke("search_directory", { path: "link", ...query }), /denied/);
+  assert.match(await invoke("write_file", { path, content: "bad" }), /denied/);
+  assert.match(await invoke("write_content", { path, ...range, content: "bad" }), /denied/);
+  assert.match(await invoke("create_directory", { path: "new" }), /denied/);
+  assert.match(await invoke("subagent", { action: "list" }), /denied/);
+  assert.deepEqual(prompts, [
+    "read_file",
+    "read_content",
+    "list_directory",
+    "search_directory",
+    "write_file",
+    "write_content",
+    "create_directory",
+    "subagent",
+  ]);
+  assert.equal(await readFile(join(project, path), "utf8"), "first\n");
+});
+
 test("ask defaults to denial, checks rewritten arguments, and scopes session grants by tool and real path", async (t: TestContext): Promise<void> => {
   const root = await temporaryProject(t);
   const path = join(root, "allowed");
@@ -53,7 +94,7 @@ test("ask defaults to denial, checks rewritten arguments, and scopes session gra
 
 test("session grants survive context resets and expire when starting a new session", async (t: TestContext): Promise<void> => {
   const project = await projectWithNotes(t);
-  const { chat, invoke } = await toolFixture(t, { project });
+  const { chat, invoke } = await toolFixture(t, { project, permissions: parsePolicy("ask") });
   let requests = 0;
   chat.permissions.prompt = async (): Promise<Approval> => {
     requests++;
@@ -132,7 +173,10 @@ test("base and individual path grants accumulate without allowing unrelated path
   const allowed = join(outside, "allowed");
   const other = join(outside, "other");
   await writeFile(allowed, "outside");
-  const { chat, invoke } = await toolFixture(t, { project: await projectWithNotes(t) });
+  const { chat, invoke } = await toolFixture(t, {
+    project: await projectWithNotes(t),
+    permissions: parsePolicy("ask"),
+  });
   const choices: Approval[] = ["session-path", "allow-from-base", "deny-session"];
   chat.permissions.prompt = async (): Promise<Approval> => choices.shift() ?? "deny";
   assert.equal(await invoke("read_file", { path: allowed }), "outside");

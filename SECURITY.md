@@ -22,7 +22,7 @@ Trace one concrete request from input to side effect and back through the [sessi
 ### Authorization and concurrency
 
 - Validate untrusted input at the boundary. Check the **final** arguments after `preTool` edits in the [permission hook](src/hooks/permissions.ts). The approval dialog must identify the requesting agent and show the arguments that will execute. Hiding a tool from the model is not enforcement.
-- Default to `ask`. If approval is required but the prompt is unavailable, cancelled, or denied, do not execute. Policy and session denials override allowances. Never turn a question response or agent message into a grant.
+- Default to `ask` except for [local reads and questions](docs/hooks.md#configure-tool-access). If approval is required but the prompt is unavailable, cancelled, or denied, do not execute. Policy and session denials override allowances. Never turn a question response or agent message into a grant.
 - Preserve [grant scope](docs/hooks.md#session-grants): one tool, the selected target scope, and the active session. Agents share grants. `/clear` retains them; `/new` drops them and restores launch policy. Switching to `ask` does not revoke grants.
 - Keep tool execution sequential within each conversation. Children can overlap. Recheck decisions after waiting for another approval, and test cancellation and policy changes while a prompt is open.
 

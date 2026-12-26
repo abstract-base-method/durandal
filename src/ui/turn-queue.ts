@@ -3,6 +3,7 @@ import type { Line } from "../chat/line.ts";
 import type { Chat, Prompt } from "../chat/session.ts";
 import { setupHint } from "../chat/setup-hint.ts";
 import type { Screen } from "./screen.ts";
+import type { TerminalStatus } from "./terminal-status.ts";
 
 type Work = Prompt | { kind: "new" } | { kind: "reset" } | { kind: "resume" };
 
@@ -18,6 +19,7 @@ export async function createTurnQueue(
   tui: TuiAltScreen,
   screen: Screen,
   chat: Chat,
+  status: TerminalStatus,
   fail: (error: unknown) => void,
 ): Promise<TurnQueue> {
   const { editor } = screen.composer;
@@ -56,6 +58,9 @@ export async function createTurnQueue(
 
   async function run(work: Work): Promise<void> {
     interrupted = false;
+    let failed = false;
+    const isPrompt = work.kind === "message" || work.kind === "goal";
+    if (isPrompt) status.setTurn("working");
     screen.turn = { started: Date.now(), reviewing: false, pending };
     screen.notice = "";
     let ticks = 0;
@@ -66,7 +71,7 @@ export async function createTurnQueue(
     try {
       await execute(work);
     } catch (error) {
-      interrupted = true;
+      failed = true;
       screen.warn(error);
     } finally {
       clearInterval(timer);
@@ -75,7 +80,7 @@ export async function createTurnQueue(
       screen.agents?.refresh();
       refresh();
     }
-    if (interrupted && pending.length) {
+    if ((interrupted || failed) && pending.length) {
       const count = pending.length;
       screen.notice =
         `${screen.notice} Canceled ${count} queued ${count === 1 ? "prompt" : "prompts"}. Press ↑ to recall.`.trim();
@@ -83,6 +88,9 @@ export async function createTurnQueue(
     }
     const next = pending.shift();
     if (next) return run(next);
+    if (interrupted) status.setTurn("idle");
+    else if (failed) status.setTurn("error");
+    else status.setTurn(isPrompt ? "done" : "idle");
     screen.commands.filter(screen.picker ? "" : editor.getText());
   }
 

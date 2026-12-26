@@ -5,9 +5,10 @@ import { agentId } from "../chat/agent-id.ts";
 import type { Chat } from "../chat/session.ts";
 import { requestApproval } from "./approval.ts";
 import { requestAnswers } from "./questions/request-answers.ts";
+import type { TerminalStatus } from "./terminal-status.ts";
 
 // A session has one terminal. Questions and approvals from all agents share its overlay.
-export function bindDialogs(tui: TuiAltScreen, chat: Chat): () => void {
+export function bindDialogs(tui: TuiAltScreen, chat: Chat, status: TerminalStatus): () => void {
   let tail = Promise.resolve();
   function enqueue<T>(show: () => Promise<T>): Promise<T> {
     const result = tail.then(show);
@@ -20,11 +21,13 @@ export function bindDialogs(tui: TuiAltScreen, chat: Chat): () => void {
 
   const ask: NonNullable<Chat["questions"]["prompt"]> = (questions, signal, agent) =>
     enqueue(
-      (): Promise<Answer[] | undefined> => requestAnswers(tui, questions, signal, agentId(agent)),
+      (): Promise<Answer[] | undefined> =>
+        requestAnswers(tui, questions, signal, agentId(agent), status),
     );
   const approve: NonNullable<Chat["permissions"]["prompt"]> = (call, signal, agent, base) =>
     enqueue(
-      (): Promise<Approval> => requestApproval(tui, call, signal, agent && agentId(agent), base),
+      (): Promise<Approval> =>
+        requestApproval(tui, call, signal, agent && agentId(agent), base, status),
     );
   const previousQuestion = chat.questions.prompt;
   const previousApproval = chat.permissions.prompt;

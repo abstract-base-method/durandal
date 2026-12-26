@@ -4,28 +4,24 @@ Use permissions to control which tools can run. Use hooks to inspect or change m
 
 ## Configure tool access
 
-Set `permissions` at the top level of your [configuration](setup.md#configure-durandal). For example, allow agents to inspect project files without prompting, ask before edits, and block container launches:
+By default, Durandal allows `read_file`, `read_content`, `list_directory` and `search_directory` when the resolved path is inside the launch directory. It allows `question` without a separate approval. External reads, writes, directory creation, subagent calls and all container tools require approval.
+
+To override individual defaults, add a `[tools]` table to your [configuration](setup.md#configure-durandal) or use `--tool`. For example, to block container launches while keeping the other defaults, use the following setting.
 
 ```toml
-permissions = "by-tool"
-
 [tools]
-list_directory = "allow-from-base"
-search_directory = "allow-from-base"
-read_file = "allow-from-base"
-read_content = "allow-from-base"
 launch_container = "deny"
 ```
 
-Only `by-tool` reads the `[tools]` table. Use the exact [tool names](tools.md) and one of `ask`, `allow`, `allow-from-base`, or `deny`. Unlisted tools default to `ask`. Blocking `launch_container` does not prevent `exec_container` from running commands in existing containers.
+Only `by-tool` reads the `[tools]` table. Use the exact [tool names](tools.md) and one of `ask`, `allow`, `allow-from-base`, or `deny`. Setting `permissions = "by-tool"` or `--permissions by-tool` explicitly makes unlisted tools default to `ask`. Blocking `launch_container` does not prevent `exec_container` from running commands in existing containers.
 
-| Mode              | Behavior                                                                                                           |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `ask` (default)   | Request approval unless a session grant covers the call.                                                           |
-| `allow-from-base` | Allow calls with a resolved `path` inside the launch directory. Ask for external paths and calls without a `path`. |
-| `allow-all`       | Allow all available tools unless you denied them for the session.                                                  |
-| `deny-all`        | Disable all tools.                                                                                                 |
-| `by-tool`         | Apply the rule for each tool independently.                                                                        |
+| Mode                | Behavior                                                                                                           |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `ask`               | Request approval unless a session grant covers the call.                                                           |
+| `allow-from-base`   | Allow calls with a resolved `path` inside the launch directory. Ask for external paths and calls without a `path`. |
+| `allow-all`         | Allow all available tools unless you denied them for the session.                                                  |
+| `deny-all`          | Disable all tools.                                                                                                 |
+| `by-tool` (default) | Apply the rule for each tool independently.                                                                        |
 
 Use `/permissions` to change the current mode. You can switch back to `by-tool` only if the session started in that mode. Durandal refreshes the list of available tools when the mode changes.
 

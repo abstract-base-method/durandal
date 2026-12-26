@@ -25,7 +25,7 @@ Use `/login` to connect a provider and `/model` to pick a model. Already use Pi?
 - **Jump to code.** Type `$` and part of a filename, then press **Tab** to insert its path.
 - **Split the work.** Delegate independent tasks in parallel. Open `/agents` to follow each conversation.
 - **Set a finish line.** Use `/goal <request>` to keep working until a reviewer confirms completion or reports a blocker.
-- **Control access.** Durandal asks before tool calls by default. Inspect calls with **Ctrl+O** or change session rules with `/permissions`.
+- **Control access.** By default, Durandal can read, list and search within the launch directory and ask you questions. Other calls require approval. Inspect calls with **Ctrl+O** or change session rules with `/permissions`.
 
 > [!IMPORTANT]
 > Keep `.durandal/` out of version control. It stores conversations and tool results in plain text.

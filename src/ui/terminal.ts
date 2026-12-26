@@ -7,6 +7,7 @@ import { playLaunch } from "./launch/play.ts";
 import { login } from "./login.ts";
 import type { Providers } from "./providers.ts";
 import { Screen } from "./screen.ts";
+import { TerminalStatus } from "./terminal-status.ts";
 import type { Palette } from "./theme/palette.ts";
 import { ThemedTui } from "./theme/themed-tui.ts";
 import { createTurnQueue } from "./turn-queue.ts";
@@ -14,6 +15,7 @@ import { createTurnQueue } from "./turn-queue.ts";
 interface DisplayOptions {
   theme: Palette | undefined;
   launchLogo: boolean;
+  notifications: boolean;
 }
 
 export async function runTerminal(
@@ -28,8 +30,9 @@ export async function runTerminal(
     const start = async (signal: AbortSignal): Promise<void> => {
       chat = await open(signal);
     };
+    const { TERM } = process.env;
     if ((await playLaunch(tui, start, options.launchLogo)) === "continue" && chat)
-      await runChat(tui, chat, models);
+      await runChat(tui, chat, models, options.notifications && TERM !== "dumb");
     return chat?.savedSession;
   } finally {
     tui.stop({ preserveScreen: true });
@@ -37,7 +40,12 @@ export async function runTerminal(
   }
 }
 
-export async function runChat(tui: ThemedTui, chat: Chat, models: Providers): Promise<void> {
+export async function runChat(
+  tui: ThemedTui,
+  chat: Chat,
+  models: Providers,
+  notifications: boolean = true,
+): Promise<void> {
   const screen = new Screen(tui, chat.session, chat.permissions.mode);
   screen.composer.shade = tui.panel;
   const exit = Promise.withResolvers<void>();
@@ -68,9 +76,10 @@ export async function runChat(tui: ThemedTui, chat: Chat, models: Providers): Pr
     screen.syncSettings(chat);
   }
 
+  using status = new TerminalStatus(tui.terminal, notifications);
   using bindings = new DisposableStack();
-  bindings.defer(bindDialogs(tui, chat));
-  const turns = await createTurnQueue(tui, screen, chat, exit.reject);
+  bindings.defer(bindDialogs(tui, chat, status));
+  const turns = await createTurnQueue(tui, screen, chat, status, exit.reject);
   bindings.defer(turns.close);
   const unbindInput = bindInput(tui, screen, {
     get efforts(): readonly string[] {

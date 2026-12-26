@@ -31,6 +31,12 @@ Model and effort changes take effect on the next turn. New prompts and goals wai
 
 Press **Esc** in the main chat to interrupt the current turn. This also cancels queued prompts and goals. Press **↑** to recall them for editing or resubmission.
 
+### Terminal notifications
+
+Ghostty, iTerm2 and other terminals that support OSC 9 can notify you when a question or tool approval opens and when the last queued turn completes successfully. A batch of questions sends one notification. Notifications never include chat text or tool arguments. Your terminal and OS control whether alerts appear, including when the window has focus.
+
+Use `--no-notifications` or set `notifications = false` in `durandal.toml` to silence these alerts. Terminals such as Rex can also display program status (OSC 7501) while Durandal works, waits for input or finishes. This is detected separately; set `PI_PROGRAM_STATUS=0` to disable it.
+
 ### Keyboard shortcuts
 
 - **Ctrl+M** opens the model picker. **Ctrl+T** opens the effort picker.
@@ -52,10 +58,11 @@ durandal --session retry-fix --permissions ask
 | `--list`                               | List available models.                                                                                                           |
 | `-m`, `--model <provider/id>`          | Start with a model from `durandal --list`.                                                                                       |
 | `-s`, `--session <name>`               | Start or resume a named session.                                                                                                 |
-| `--permissions <mode>`                 | Set the launch permission mode. The default is `ask`.                                                                            |
+| `--permissions <mode>`                 | Set the launch permission mode. The default is `by-tool`.                                                                        |
 | `--tool <name>=<rule>`                 | Set a rule for one tool in `by-tool` mode. Repeat for additional tools. See [tool access rules](hooks.md#configure-tool-access). |
 | `--max-concurrent-completions <count>` | Limit simultaneous model calls. Use a positive integer (default `10`).                                                           |
 | `--theme <name>`                       | Select a built-in or custom theme.                                                                                               |
 | `--launch-logo`, `--no-launch-logo`    | Show or skip the launch animation.                                                                                               |
+| `--[no-]notifications`                 | Enable or disable desktop notifications through the terminal (default on).                                                       |
 
 Command-line options override [configuration files and environment settings](setup.md#configure-durandal).

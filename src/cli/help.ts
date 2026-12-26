@@ -16,11 +16,14 @@ Configuration (later settings override earlier ones)
 --theme <name>      ${[...themes.keys()].join(", ")}
                     or a custom name from [themes.<name>]
 --[no-]launch-logo  show or skip the two-second launch animation
+--[no-]notifications  enable or disable terminal notifications (default on)
 
 --max-concurrent-completions <count>  simultaneous model calls (default 10)
 --permissions ${permissionModes.join(" | ")}
+  default rules allow reads in the launch directory and questions, and ask otherwise
+  explicit by-tool mode asks for any tool without a configured rule
   allow-from-base approves paths within the launch directory and asks otherwise
---tool name=${toolRules.join("|")}  (repeat for by-tool, defaults to ask)
+--tool name=${toolRules.join("|")}  (repeat for by-tool)
 
 /login  set up provider    /model  select model    /agents  browse agent chats
 /effort  set reasoning (Ctrl+T)     /permissions  change session mode

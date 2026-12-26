@@ -35,7 +35,7 @@ export class Screen {
   constructor(
     tui: TuiAltScreen,
     session: string,
-    mode: Chat["permissions"]["mode"] = "ask",
+    mode: Chat["permissions"]["mode"] = "by-tool",
     cwd: string = process.cwd(),
   ) {
     this.tui = tui;
