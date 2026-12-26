@@ -158,8 +158,12 @@ Run `nix flake check` to build and test the [Nix package](nix/package.nix).
 
 Push an annotated tag such as `v1.2.3` to publish version `1.2.3`. The tag message
 becomes the [release notes](https://github.com/abstract-base-method/durandal/releases).
-GitHub generates notes for lightweight tags. The workflow reruns CI, builds for x64
-and ARM64, and publishes the image and npm package with the repository's `GITHUB_TOKEN`.
+GitHub generates notes for lightweight tags. If the tag already has a GitHub release,
+the workflow keeps its notes, adds install links, and uploads missing downloads.
+It stops if an existing file's checksum differs from the build.
+
+The workflow reruns CI, builds for x64 and ARM64, and publishes the image and npm
+package with the repository's `GITHUB_TOKEN`.
 The release includes download links and SHA-256 checksums. Check the visibility of
 both GitHub packages after the first release.
 
