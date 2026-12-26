@@ -7,7 +7,7 @@ import type { ChatHooks } from "./handlers.ts";
 import { Permissions } from "./permissions.ts";
 import type { Policy } from "./policy.ts";
 
-export { permissionModes, toolRules } from "./policy.ts";
+export { defaultPolicy, permissionModes, toolRules } from "./policy.ts";
 
 interface SessionHooks {
   models: Models;

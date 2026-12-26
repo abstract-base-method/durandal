@@ -55,6 +55,48 @@ test("SQLite persists separate named chats including tools, skipping no-turn lau
   await assert.rejects(openSession("../bad", cwd), /session name/);
 });
 
+test("new sessions preserve earlier chats and clearing only resets the active session", async (t: TestContext): Promise<void> => {
+  const cwd = await temporaryProject(t);
+  const { storage } = await openSession("original", cwd);
+  const { models, faux } = fauxModels();
+  faux.setResponses([
+    fauxAssistantMessage("original reply"),
+    fauxAssistantMessage("before clear"),
+    fauxAssistantMessage("after clear"),
+  ]);
+  const chat = await openChat(storage, models);
+  await chat.send("first");
+  const original = await chat.history();
+  assert.equal(chat.savedSession, "original");
+  await chat.newSession();
+  const generated = chat.session;
+  assert.match(generated, /^[a-f0-9]{8}-[a-f0-9]{3}$/);
+  assert.equal(chat.savedSession, undefined);
+  assert.deepEqual(storage.names(), ["original"]);
+  assert.deepEqual(await chat.history(), []);
+  await chat.send("second");
+  assert.equal(chat.savedSession, generated);
+  await chat.reset();
+  assert.equal(chat.session, generated);
+  assert.deepEqual(await chat.history(), []);
+  await chat.send("third");
+  await chat.newSession();
+  assert.notEqual(chat.session, generated);
+  assert.equal(chat.savedSession, undefined);
+  assert.deepEqual(storage.names().sort(), [generated, "original"]);
+  await chat.close();
+
+  const first = await openChat(storage, models);
+  assert.deepEqual(await first.history(), original);
+  await first.close();
+  const second = await openChat((await openSession(generated, cwd)).storage, models);
+  assert.deepEqual(await second.history(), [
+    { role: "user", text: "third" },
+    { role: "assistant", text: "after clear" },
+  ]);
+  await second.close();
+});
+
 test("resuming SQLite restores the agent hierarchy, child chat and direct messages", async (t: TestContext): Promise<void> => {
   const { storage } = await openSession("agents", await temporaryProject(t));
   const { models, faux } = fauxModels();

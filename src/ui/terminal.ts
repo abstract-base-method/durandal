@@ -1,12 +1,13 @@
 import { ProcessTerminal, type TerminalColors } from "@earendil-works/pi-tui";
 import type { AgentView, Chat } from "../chat/session.ts";
+import type { Setting } from "../commands/index.ts";
 import { bindDialogs } from "./bind-dialogs.ts";
 import { bindInput } from "./bind-input.ts";
 import { playLaunch } from "./launch/play.ts";
 import { login } from "./login.ts";
-import type { Setting } from "./picker.ts";
 import type { Providers } from "./providers.ts";
 import { Screen } from "./screen.ts";
+import { TerminalStatus } from "./terminal-status.ts";
 import type { Palette } from "./theme/palette.ts";
 import { ThemedTui } from "./theme/themed-tui.ts";
 import { createTurnQueue } from "./turn-queue.ts";
@@ -14,14 +15,14 @@ import { createTurnQueue } from "./turn-queue.ts";
 interface DisplayOptions {
   theme: Palette | undefined;
   launchLogo: boolean;
+  notifications: boolean;
 }
 
 export async function runTerminal(
   open: (signal: AbortSignal) => Promise<Chat>,
-  session: string,
   models: Providers,
   options: DisplayOptions,
-): Promise<void> {
+): Promise<string | undefined> {
   const tui = new ThemedTui(new ProcessTerminal(), options.theme);
   let chat: Chat | undefined;
   tui.start();
@@ -29,8 +30,10 @@ export async function runTerminal(
     const start = async (signal: AbortSignal): Promise<void> => {
       chat = await open(signal);
     };
-    if ((await playLaunch(tui, start, options.launchLogo)) === "quit" || !chat) return;
-    await runChat(tui, chat, session, models);
+    const { TERM } = process.env;
+    if ((await playLaunch(tui, start, options.launchLogo)) === "continue" && chat)
+      await runChat(tui, chat, models, options.notifications && TERM !== "dumb");
+    return chat?.savedSession;
   } finally {
     tui.stop({ preserveScreen: true });
     await chat?.close();
@@ -40,10 +43,10 @@ export async function runTerminal(
 export async function runChat(
   tui: ThemedTui,
   chat: Chat,
-  session: string,
   models: Providers,
+  notifications: boolean = true,
 ): Promise<void> {
-  const screen = new Screen(tui, session, chat.permissions.mode);
+  const screen = new Screen(tui, chat.session, chat.permissions.mode);
   screen.composer.shade = tui.panel;
   const exit = Promise.withResolvers<void>();
 
@@ -73,9 +76,10 @@ export async function runChat(
     screen.syncSettings(chat);
   }
 
+  using status = new TerminalStatus(tui.terminal, notifications);
   using bindings = new DisposableStack();
-  bindings.defer(bindDialogs(tui, chat));
-  const turns = await createTurnQueue(tui, screen, chat, exit.reject);
+  bindings.defer(bindDialogs(tui, chat, status));
+  const turns = await createTurnQueue(tui, screen, chat, status, exit.reject);
   bindings.defer(turns.close);
   const unbindInput = bindInput(tui, screen, {
     get efforts(): readonly string[] {
@@ -97,6 +101,7 @@ export async function runChat(
     quit: (): void => exit.resolve(),
     warn: screen.warn,
     abort: turns.abort,
+    newSession: turns.newSession,
     reset: turns.reset,
     send: turns.send,
   });

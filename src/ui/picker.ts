@@ -1,5 +1,6 @@
 import type { Policy } from "@durandal/hooks/policy";
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
+import type { Setting } from "../commands/index.ts";
 import { style } from "./style.ts";
 
 const { accent, bold, dim, clean } = style;
@@ -21,8 +22,6 @@ const permissions = {
   "allow-all": "Allow all tools, including writes anywhere",
   "by-tool": "Restore configured tool rules",
 } satisfies Record<Policy["mode"], string>;
-
-export type Setting = "model" | "effort" | "permissions";
 
 interface Options {
   kind: Setting;

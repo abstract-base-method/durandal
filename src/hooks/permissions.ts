@@ -4,19 +4,19 @@ import { copyJson } from "@earendil-works/chord/json";
 import type { ToolHooks } from "@earendil-works/pi-durable";
 import type { Approvals } from "./approvals.ts";
 import { canonicalPath } from "./canonical-path.ts";
-import { blanketModes, type Policy, permissionModes, policyRule } from "./policy.ts";
+import { blanketModes, defaultPolicy, type Policy, permissionModes, policyRule } from "./policy.ts";
 import { SessionGrants, type Target } from "./session-grants.ts";
 
 export class Permissions implements Approvals {
   private readonly base: string;
   private readonly initial: Policy;
   private policy: Policy;
-  private readonly grants = new SessionGrants();
+  private grants = new SessionGrants();
   private readonly pending = new Map<string, Promise<void>>();
   prompt: Approvals["prompt"];
   changed?: () => void;
 
-  constructor(policy: Policy = { mode: "ask" }, base: string = process.cwd()) {
+  constructor(policy: Policy = defaultPolicy(), base: string = process.cwd()) {
     this.base = realpathSync(base);
     this.initial = policy;
     this.policy = policy;
@@ -28,6 +28,12 @@ export class Permissions implements Approvals {
 
   get modes(): readonly Policy["mode"][] {
     return this.initial.mode === "by-tool" ? permissionModes : blanketModes;
+  }
+
+  resetSession(): void {
+    this.grants = new SessionGrants();
+    this.policy = this.initial;
+    this.changed?.();
   }
 
   setMode(mode: string): void {

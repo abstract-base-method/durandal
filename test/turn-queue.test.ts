@@ -6,6 +6,7 @@ import { stripTerminalSequences, TuiAltScreen } from "@earendil-works/pi-tui";
 import type { Line } from "../src/chat/line.ts";
 import { openChat } from "../src/chat.ts";
 import { Screen } from "../src/ui/screen.ts";
+import { TerminalStatus } from "../src/ui/terminal-status.ts";
 import { createTurnQueue } from "../src/ui/turn-queue.ts";
 import { fauxModels } from "./faux-models.ts";
 import { VirtualTerminal } from "./virtual-terminal.ts";
@@ -14,6 +15,7 @@ test("late tool history cannot replace a newer view of the same turn", async (t:
   const { models } = fauxModels();
   const chat = await openChat(new MemoryStorage(), models);
   const tui = new TuiAltScreen(new VirtualTerminal());
+  using status = new TerminalStatus(tui.terminal, false);
   const screen = new Screen(tui, "history");
   const finish = Promise.withResolvers<void>();
   let update: (() => void) | undefined;
@@ -39,6 +41,7 @@ test("late tool history cannot replace a newer view of the same turn", async (t:
         };
       },
     },
+    status,
     (error: unknown): void => assert.fail(String(error)),
   );
   t.after(async (): Promise<void> => {

@@ -3,11 +3,13 @@ import type { Line } from "../chat/line.ts";
 import type { Chat, Prompt } from "../chat/session.ts";
 import { setupHint } from "../chat/setup-hint.ts";
 import type { Screen } from "./screen.ts";
+import type { TerminalStatus } from "./terminal-status.ts";
 
-type Work = Prompt | { kind: "reset" } | { kind: "resume" };
+type Work = Prompt | { kind: "new" } | { kind: "reset" } | { kind: "resume" };
 
 interface TurnQueue {
   send(prompt: Prompt): void;
+  newSession(): void;
   reset(): void;
   abort(): void;
   close(): void;
@@ -17,6 +19,7 @@ export async function createTurnQueue(
   tui: TuiAltScreen,
   screen: Screen,
   chat: Chat,
+  status: TerminalStatus,
   fail: (error: unknown) => void,
 ): Promise<TurnQueue> {
   const { editor } = screen.composer;
@@ -38,6 +41,12 @@ export async function createTurnQueue(
 
   async function execute(work: Work): Promise<void> {
     if (work.kind === "resume") return chat.resume();
+    if (work.kind === "new") {
+      const previous = chat.savedSession;
+      await chat.newSession();
+      if (previous) screen.notice = `Resume the previous chat with --session ${previous}`;
+      return;
+    }
     if (work.kind === "reset") return chat.reset();
     transcript.setHistory([...history, { role: "user", text: work.text }]);
     tui.scrollToBottom();
@@ -49,6 +58,9 @@ export async function createTurnQueue(
 
   async function run(work: Work): Promise<void> {
     interrupted = false;
+    let failed = false;
+    const isPrompt = work.kind === "message" || work.kind === "goal";
+    if (isPrompt) status.setTurn("working");
     screen.turn = { started: Date.now(), reviewing: false, pending };
     screen.notice = "";
     let ticks = 0;
@@ -59,7 +71,7 @@ export async function createTurnQueue(
     try {
       await execute(work);
     } catch (error) {
-      interrupted = true;
+      failed = true;
       screen.warn(error);
     } finally {
       clearInterval(timer);
@@ -68,7 +80,7 @@ export async function createTurnQueue(
       screen.agents?.refresh();
       refresh();
     }
-    if (interrupted && pending.length) {
+    if ((interrupted || failed) && pending.length) {
       const count = pending.length;
       screen.notice =
         `${screen.notice} Canceled ${count} queued ${count === 1 ? "prompt" : "prompts"}. Press ↑ to recall.`.trim();
@@ -76,6 +88,9 @@ export async function createTurnQueue(
     }
     const next = pending.shift();
     if (next) return run(next);
+    if (interrupted) status.setTurn("idle");
+    else if (failed) status.setTurn("error");
+    else status.setTurn(isPrompt ? "done" : "idle");
     screen.commands.filter(screen.picker ? "" : editor.getText());
   }
 
@@ -116,6 +131,9 @@ export async function createTurnQueue(
         pending.push(prompt);
         tui.requestRender();
       } else run(prompt).catch(fail);
+    },
+    newSession(): void {
+      run({ kind: "new" }).catch(fail);
     },
     reset(): void {
       run({ kind: "reset" }).catch(fail);

@@ -1,6 +1,7 @@
 import type { Answer } from "@durandal/tools/answer";
 import type { Question } from "@durandal/tools/question";
 import { isKeyRelease, matchesKey, type TuiAltScreen } from "@earendil-works/pi-tui";
+import type { TerminalStatus } from "../terminal-status.ts";
 import { QuestionView } from "./view.ts";
 
 export async function requestAnswers(
@@ -8,6 +9,7 @@ export async function requestAnswers(
   questions: readonly Question[],
   signal?: AbortSignal,
   agent: string = "root",
+  status?: TerminalStatus,
 ): Promise<Answer[] | undefined> {
   const first = questions[0];
   if (!first || signal?.aborted) return;
@@ -47,9 +49,11 @@ export async function requestAnswers(
   const overlay = tui.showOverlay(dialog, { width: "100%" });
   signal?.addEventListener("abort", cancel, { once: true });
   try {
+    status?.block("question");
     return await pending.promise;
   } finally {
     signal?.removeEventListener("abort", cancel);
     overlay.hide();
+    status?.unblock();
   }
 }

@@ -12,6 +12,32 @@ import { toolFixture } from "./tool-fixture.ts";
 
 const allowed = { permissions: parsePolicy("allow-all"), discoverTools: true };
 
+test("all container tools require approval by default", async (t: TestContext): Promise<void> => {
+  const runtime = await containerFixture(t);
+  await runtime.install("docker");
+  const project = await temporaryProject(t);
+  const { chat, invoke } = await toolFixture(t, { discoverTools: true, project });
+  const prompts: string[] = [];
+  chat.permissions.prompt = async (call: ToolHookCall): Promise<"deny"> => {
+    prompts.push(call.name);
+    return "deny";
+  };
+  const container = "sandbox";
+  await invoke("list_containers", {});
+  await invoke("launch_container", { image: "busybox" });
+  await invoke("exec_container", { container, command: "true" });
+  await invoke("extract_container_files", { container, source: "/report", path: "report" });
+  await invoke("stop_container", { container });
+  assert.deepEqual(prompts, [
+    "list_containers",
+    "launch_container",
+    "exec_container",
+    "extract_container_files",
+    "stop_container",
+  ]);
+  assert.deepEqual(await runtime.calls(), [["docker", "info"]]);
+});
+
 test("container tools share one working runtime and pass shell text only inside the container", async (t: TestContext): Promise<void> => {
   const runtime = await containerFixture(t);
   await runtime.install("docker", "offline");

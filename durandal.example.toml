@@ -1,43 +1,91 @@
-# Copy to ./durandal.toml or ~/.config/durandal/durandal.toml.
-# Uncomment to select a default for new chats or reuse a named session.
+## Copy to ~/.config/durandal/durandal.toml or ./durandal.toml.
+## Project settings override user settings. All settings are optional.
+## Uncomment only the settings you want to change, including their table headers.
+
+## New chats reuse your last model choice for this project if it's available.
+## Otherwise, Durandal uses the configured provider/id below.
+## If unset, it tries openai/gpt-4.1-mini, then the first available model.
+## Run durandal --list to see available models.
 # model = "openai/gpt-4.1-mini"
+
+## By default, each launch starts a new session with a generated name.
+## Set a name to create or resume a session in this project.
+## Use 1–64 ASCII letters, digits, underscores or hyphens.
 # session = "notes"
 
-# Use a built-in name or a custom palette defined below.
-theme = "eldritch"
-launchLogo = true
-maxConcurrentCompletions = 10
+## Maximum simultaneous model calls (positive integer).
+# maxConcurrentCompletions = 10
 
-# Choose "ask", "allow-from-base", "deny-all", "allow-all", or "by-tool".
-# Only "by-tool" uses the table below. Unlisted tools ask.
-permissions = "by-tool"
+## Show the logo at startup (true or false).
+# launchLogo = true
 
-[tools]
-question = "allow"
-subagent = "allow"
-read_file = "allow-from-base"
-read_content = "allow-from-base"
-write_file = "allow-from-base"
-search_directory = "allow-from-base"
-write_content = "allow-from-base"
-list_directory = "allow-from-base"
-list_containers = "ask"
-launch_container = "ask"
-exec_container = "allow"
-extract_container_files = "ask"
-stop_container = "ask"
+## Send terminal notifications for questions, tool approvals and completed turns.
+# notifications = true
 
-# Each color is optional and inherits from the base (default: eldritch).
-[themes.dusk]
-base = "eldritch"
-background = "#181825"
-panel = "#11111b"
-foreground = "#cdd6f4"
-cyan = "#89dceb"
-magenta = "#cba6f7"
-muted = "#a6adc8"
-line = "#585b70"
-red = "#f38ba8"
-green = "#a6e3a1"
-yellow = "#f9e2af"
-blue = "#89b4fa"
+## Choose a built-in theme or the name of a custom theme defined below.
+##   "eldritch"
+##   "system"           Use terminal colors.
+##   "tokyonight"       Alias for "tokyonight-moon".
+##   "tokyonight-moon"
+##   "tokyonight-storm"
+##   "tokyonight-night"
+##   "tokyonight-day"
+# theme = "eldritch"
+
+## Tool permission modes
+##   "ask"              Ask before running a tool.
+##   "allow-from-base"  Allow paths within the launch directory and ask otherwise.
+##   "deny-all"         Block all tools.
+##   "allow-all"        Allow all tools without asking.
+##   "by-tool"          Use the rules in [tools] (default mode).
+# permissions = "by-tool"
+
+## To override the defaults below, uncomment [tools] and the rules you want to change.
+## Setting permissions = "by-tool" explicitly makes unlisted tools default to "ask".
+## Each rule accepts one of the following values.
+##   "ask"              Ask before running this tool.
+##   "allow-from-base"  Allow paths within the launch directory and ask otherwise.
+##   "deny"             Block this tool.
+##   "allow"            Allow this tool without asking.
+# [tools]
+# read_file = "allow-from-base"
+# write_file = "ask"
+# read_content = "allow-from-base"
+# write_content = "ask"
+# list_directory = "allow-from-base"
+# search_directory = "allow-from-base"
+# create_directory = "ask"
+# question = "allow"
+# subagent = "ask"
+# list_containers = "ask"
+# launch_container = "ask"
+# exec_container = "ask"
+# extract_container_files = "ask"
+# stop_container = "ask"
+
+## No custom themes are defined by default. To create one, uncomment [themes.dusk]
+## and set theme to "dusk" above. Use a unique name made of ASCII letters, digits,
+## underscores or hyphens. Built-in names are reserved.
+# [themes.dusk]
+
+## Choose a base palette.
+##   "eldritch"
+##   "tokyonight"
+##   "tokyonight-moon"
+##   "tokyonight-storm"
+##   "tokyonight-night"
+##   "tokyonight-day"
+# base = "eldritch"
+
+## Omitted colors inherit from the base. These are the Eldritch colors in #RRGGBB.
+# background = "#212337"
+# panel = "#171928"
+# foreground = "#ebfafa"
+# muted = "#abb4da"
+# line = "#5866a2"
+# red = "#f16c75"
+# green = "#37f499"
+# yellow = "#f1fc79"
+# blue = "#a48cf2"
+# magenta = "#f265b5"
+# cyan = "#04d1f9"

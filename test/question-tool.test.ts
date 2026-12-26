@@ -3,7 +3,6 @@ import { type TestContext, test } from "node:test";
 import type { Approval } from "@durandal/hooks/decision";
 import type { Answer } from "@durandal/tools/answer";
 import type { Question } from "@durandal/tools/question";
-import { parsePolicy } from "../src/cli/parse-policy.ts";
 import { toolFixture } from "./tool-fixture.ts";
 
 test("incomplete or mismatched responses never reach the model as answers", async (t: TestContext): Promise<void> => {
@@ -51,10 +50,8 @@ test("a single choice must be a listed label or an explicit Other answer", async
   });
 });
 
-test("question accepts large batches and returns typed answers to the model", async (t: TestContext): Promise<void> => {
-  const { chat, invoke } = await toolFixture(t, {
-    permissions: parsePolicy("by-tool", ["question=allow"]),
-  });
+test("question accepts large batches without separate approval by default", async (t: TestContext): Promise<void> => {
+  const { chat, invoke } = await toolFixture(t);
   const questions = Array.from(
     { length: 125 },
     (_: unknown, i: number): Question => ({
@@ -88,7 +85,7 @@ test("question accepts large batches and returns typed answers to the model", as
 });
 
 test("question permissions gate the entire batch and malformed choices never reach the user", async (t: TestContext): Promise<void> => {
-  const { chat, invoke } = await toolFixture(t);
+  const { chat, invoke } = await toolFixture(t, { permissions: { mode: "ask" } });
   const questions = [
     { question: "Pick", type: "multi-select", options: ["A", "B"] },
     { question: "Explain", type: "text" },

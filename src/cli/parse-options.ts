@@ -14,6 +14,7 @@ export interface Options {
   permissions: Policy;
   theme: Palette | undefined;
   launchLogo: boolean;
+  notifications: boolean;
   maxConcurrentCompletions: number;
 }
 
@@ -29,6 +30,7 @@ export function parseOptions(
       theme: { type: "string" },
       "max-concurrent-completions": { type: "string" },
       "launch-logo": { type: "boolean" },
+      notifications: { type: "boolean" },
       model: { type: "string", short: "m" },
       session: { type: "string", short: "s" },
       list: { type: "boolean" },
@@ -55,5 +57,6 @@ export function parseOptions(
     permissions: parsePolicy(values.permissions ?? config.permissions, values.tool, config.tools),
     theme: values.help ? undefined : resolveTheme(theme, config.themes),
     launchLogo: values["launch-logo"] ?? config.launchLogo ?? true,
+    notifications: values.notifications ?? config.notifications ?? true,
   };
 }

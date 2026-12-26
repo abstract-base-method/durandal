@@ -1,6 +1,8 @@
-import { ProcessTerminal } from "@earendil-works/pi-tui";
+import { ProcessTerminal, type ProgramStatus } from "@earendil-works/pi-tui";
 
 export class VirtualTerminal extends ProcessTerminal {
+  readonly notifications: string[] = [];
+  readonly statuses: ProgramStatus[] = [];
   override get columns(): number {
     return 72;
   }
@@ -12,7 +14,12 @@ export class VirtualTerminal extends ProcessTerminal {
     this.input = input;
   }
   override stop(): void {}
-  override write(): void {}
+  override write(data: string): void {
+    if (data.startsWith("\x1b]9;")) this.notifications.push(data);
+  }
+  override setProgramStatus(status: ProgramStatus): void {
+    this.statuses.push(status);
+  }
   override hideCursor(): void {}
   override showCursor(): void {}
 }

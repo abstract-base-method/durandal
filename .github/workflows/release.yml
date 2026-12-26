@@ -100,25 +100,4 @@ jobs:
       - name: Publish release notes and downloads
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          options=(--verify-tag --notes-file release.md)
-          if [[ $VERSION == *-* ]]; then options+=(--prerelease); fi
-          if [[ $(git cat-file -t "$GITHUB_REF") == tag ]]; then
-            git for-each-ref --format='%(contents:subject)%0a%0a%(contents:body)' "$GITHUB_REF" > release.md
-          else
-            options+=(--generate-notes)
-          fi
-          repo="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
-          name=${GITHUB_REPOSITORY#*/}
-          download="$repo/releases/download/${RELEASE_URL##*/}"
-          cat >> release.md <<EOF
-
-          ## Install
-
-          - [Container image]($repo/pkgs/container/$name) · \`docker run --rm -it -v "\$PWD:/work" $IMAGE:$VERSION\`
-          - [npm package]($repo/pkgs/npm/$name) · \`npm install -g "$download/durandal-npm.tgz"\`
-          - Linux · [x64]($download/durandal-linux-amd64.tar.gz) · [ARM64]($download/durandal-linux-arm64.tar.gz)
-          - macOS · [Intel]($download/durandal-darwin-amd64.tar.gz) · [Apple silicon]($download/durandal-darwin-arm64.tar.gz)
-          - [SHA-256 checksums]($download/SHA256SUMS)
-          EOF
-          gh release create "${options[@]}" -- "$GITHUB_REF_NAME" assets/* >> "$GITHUB_STEP_SUMMARY"
+        run: node release/publish.ts && echo "$RELEASE_URL" >> "$GITHUB_STEP_SUMMARY"

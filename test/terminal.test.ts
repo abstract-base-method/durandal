@@ -45,7 +45,7 @@ async function startTerminal(
     await chat.close();
     await runtime.dispose();
   });
-  const running = runChat(tui, chat, "test", runtime);
+  const running = runChat(tui, chat, runtime);
   function frame(): string {
     tui.renderNow();
     return tui.getScreenLines().map(stripTerminalSequences).join("\n");
@@ -81,6 +81,7 @@ test("queued prompts run in order, preserve drafts and stop on failure", {
     `${faux.provider.id}/queue`,
   );
   assert.ok(chat.model);
+  assert.deepEqual(terminal.notifications, []);
   submit("first");
   submit("second");
   submit("third");
@@ -118,6 +119,17 @@ test("queued prompts run in order, preserve drafts and stop on failure", {
   terminal.input("\x1b");
   submit("/quit");
   await running;
+  assert.deepEqual(terminal.notifications, ["\x1b]9;Durandal: Turn complete\x07"]);
+  assert.deepEqual(terminal.statuses, [
+    { state: "idle", app: "durandal" },
+    { state: "working", app: "durandal" },
+    { state: "done", app: "durandal" },
+    { state: "working", app: "durandal" },
+    { state: "error", app: "durandal" },
+    { state: "working", app: "durandal" },
+    { state: "idle", app: "durandal" },
+    { state: "clear" },
+  ]);
   assert.equal(chat.questions.prompt, undefined);
   assert.equal(chat.permissions.prompt, undefined);
 });
@@ -162,10 +174,42 @@ test("login selects a new model, completes a reviewed goal and resets the chat",
   await t.waitFor((): void => assert.match(frame(), /Goal complete/));
   assert.equal(faux.state.callCount, 2);
   assert.match(frame(), /Finished/);
-  submit("/new");
+  const original = chat.session;
+  submit("/clear");
   await t.waitFor((): void => assert.doesNotMatch(frame(), /Working|Finished|Run locally/));
+  assert.deepEqual(terminal.notifications, ["\x1b]9;Durandal: Turn complete\x07"]);
+  assert.equal(terminal.statuses.at(-1)?.state, "idle");
+  assert.equal(chat.session, original);
   assert.equal(chat.model, name);
   assert.equal(chat.permissions.mode, "deny-all");
+  faux.appendResponses([
+    fauxAssistantMessage("Before switch"),
+    fauxAssistantMessage("After switch"),
+  ]);
+  submit("first");
+  await t.waitFor((): void => {
+    const view = frame();
+    assert.match(view, /Before switch/);
+    assert.doesNotMatch(view, /Working/);
+  });
+  submit("/new");
+  await t.waitFor((): void => {
+    const view = frame();
+    assert.doesNotMatch(view, /Working|Before switch/);
+    assert.notEqual(chat.session, original);
+    assert.ok(view.includes(chat.session), view);
+  });
+  assert.equal(terminal.statuses.at(-1)?.state, "idle");
+  assert.equal(terminal.notifications.length, 2);
+  assert.equal(chat.model, name);
+  assert.equal(chat.effort, "high");
+  assert.equal(chat.permissions.mode, "by-tool");
+  submit("second");
+  await t.waitFor((): void => {
+    const view = frame();
+    assert.match(view, /After switch/);
+    assert.doesNotMatch(view, /Working/);
+  });
   submit("/quit");
   await running;
 });

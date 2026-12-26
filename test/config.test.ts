@@ -1,8 +1,13 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
+import { permissionModes, toolRules } from "@durandal/hooks";
+import type { Rule } from "@durandal/hooks/policy";
+import { toolNames } from "@durandal/tools";
+import { loadConfig } from "../src/cli/config.ts";
+import type { Config } from "../src/cli/config-layer.ts";
 import { type Options, parseOptions } from "../src/cli/parse-options.ts";
 import { themes } from "../src/ui/theme/themes.ts";
 
@@ -38,7 +43,16 @@ test("defaults, DURANDAL_THEME and CLI overrides work without config files", (t:
   const defaults = options();
   assert.equal(defaults.theme?.background, "#212337");
   assert.equal(defaults.launchLogo, true);
-  assert.deepEqual(defaults.permissions, { mode: "ask" });
+  assert.deepEqual(defaults.permissions, {
+    mode: "by-tool",
+    rules: new Map([
+      ["read_file", "allow-from-base"],
+      ["read_content", "allow-from-base"],
+      ["list_directory", "allow-from-base"],
+      ["search_directory", "allow-from-base"],
+      ["question", "allow"],
+    ]),
+  });
   const env = { DURANDAL_THEME: "tokyonight-day" };
   assert.equal(options(env).theme?.background, "#e1e2e7");
   const system = options(env, ["--theme", "system", "--no-launch-logo"]);
@@ -46,6 +60,15 @@ test("defaults, DURANDAL_THEME and CLI overrides work without config files", (t:
   assert.equal(system.launchLogo, false);
   assert.equal(options(env, ["--theme", "tokyonight"]).theme, themes.get("tokyonight-moon"));
   assert.throws((): Options => options(env, ["--theme", "no-such-theme"]), /Unknown theme/);
+});
+
+test("terminal notifications default on and CLI flags override configuration", (t: TestContext): void => {
+  const { options, local } = fixture(t);
+  assert.equal(options().notifications, true);
+  assert.equal(options({}, ["--no-notifications"]).notifications, false);
+  local("notifications = false");
+  assert.equal(options().notifications, false);
+  assert.equal(options({}, ["--notifications"]).notifications, true);
 });
 
 test("absolute XDG config replaces ~/.config and only the startup directory is searched", (t: TestContext): void => {
@@ -152,6 +175,20 @@ red = "#ff9988"`);
   assert.equal(themes.get("tokyonight-night")?.background, "#1a1b26");
 });
 
+test("tool overrides preserve other defaults unless by-tool is explicit", (t: TestContext): void => {
+  const { options, local } = fixture(t);
+  local('[tools]\nread_file = "deny"');
+  const { permissions } = options({}, ["--tool", "question=ask"]);
+  assert.equal(permissions.mode, "by-tool");
+  assert.equal(permissions.rules.get("read_file"), "deny");
+  assert.equal(permissions.rules.get("question"), "ask");
+  assert.equal(permissions.rules.get("list_directory"), "allow-from-base");
+  assert.deepEqual(options({}, ["--permissions", "by-tool"]).permissions, {
+    mode: "by-tool",
+    rules: new Map([["read_file", "deny"]]),
+  });
+});
+
 test("changing permission modes clears inherited grants", (t: TestContext): void => {
   const { options, user, local } = fixture(t);
   user('permissions = "by-tool"\ntools.read_file = "allow"');
@@ -177,12 +214,13 @@ test("config errors identify the source and --help remains accessible", (t: Test
     { themes: { dusk: { typo: "#123456" } } },
     { themes: { eldritch: {} } },
     { launchLogo: "false" },
+    { notifications: "false" },
     { session: "../bad" },
     { model: "bad" },
     { permissions: "invalid" },
     { permissions: "by-tool", tools: { bad: "allow" } },
     { permissions: "by-tool", tools: { read_file: "always" } },
-    { tools: { read_file: "allow" } },
+    { permissions: "ask", tools: { read_file: "allow" } },
     { typo: true },
   ]) {
     assert.throws(
@@ -195,14 +233,53 @@ test("config errors identify the source and --help remains accessible", (t: Test
   assert.equal(options({ DURANDAL_THEME: "dusk" }, ["--help"]).help, true);
 });
 
-test("the example config is usable as-is", (t: TestContext): void => {
-  const { options } = fixture(t);
-  const env = { DURANDAL_CONFIG: join(import.meta.dirname, "../durandal.example.toml") };
-  const example = options(env);
-  assert.equal(example.permissions.mode, "by-tool");
-  assert.equal(example.permissions.rules.get("question"), "allow");
-  assert.equal(example.theme, themes.get("eldritch"));
-  assert.equal(options(env, ["--theme", "dusk"]).theme?.cyan, "#89dceb");
+const examplePath = join(import.meta.dirname, "../durandal.example.toml");
+
+test("the example leaves defaults intact and documents every setting", (t: TestContext): void => {
+  const { home, cwd, options, local } = fixture(t);
+  const defaults = options();
+  assert.deepEqual(options({ DURANDAL_CONFIG: examplePath }), defaults);
+
+  // Single hashes mark settings and table headers. Double hashes mark prose.
+  const example = readFileSync(examplePath, "utf8");
+  assert.doesNotMatch(example, /^\s*[^#\s]/m);
+  local(example.replace(/^# /gm, ""));
+  const { permissions } = defaults;
+  assert.equal(permissions.mode, "by-tool");
+  const rules = Array.from(toolNames, (name: string): [string, Rule] => [
+    name,
+    permissions.rules.get(name) ?? "ask",
+  ]);
+  assert.deepEqual(loadConfig({ HOME: home }, cwd), {
+    model: "openai/gpt-4.1-mini",
+    session: "notes",
+    theme: "eldritch",
+    launchLogo: defaults.launchLogo,
+    notifications: defaults.notifications,
+    maxConcurrentCompletions: defaults.maxConcurrentCompletions,
+    permissions: permissions.mode,
+    tools: Object.fromEntries(rules),
+    themes: new Map([["dusk", { base: "eldritch", ...defaults.theme }]]),
+  } satisfies Required<Config>);
+  assert.deepEqual(options({}, ["--theme", "dusk"]).theme, defaults.theme);
+});
+
+test("the example lists all choices for themes, permission modes, tool rules and bases", (): void => {
+  const example = readFileSync(examplePath, "utf8");
+  const bases = new Set(themes.keys());
+  bases.delete("system");
+  const blocks = example.split(/\r?\n\r?\n/);
+  const choices = blocks.map((block: string): Set<string> => {
+    const values = new Set<string>();
+    for (const [, value] of block.matchAll(/^## +"([^"]+)"/gm)) {
+      if (value) values.add(value);
+    }
+    return values;
+  });
+  assert.deepEqual(
+    choices.filter((values: Set<string>): boolean => values.size > 0),
+    [new Set(themes.keys()), new Set(permissionModes), new Set(toolRules), bases],
+  );
 });
 
 test("completion concurrency defaults to ten, accepts config and CLI overrides, and rejects invalid limits", (t: TestContext): void => {

@@ -21,15 +21,14 @@ async function main(): Promise<void> {
     }
     if (!process.stdin.isTTY || !process.stdout.isTTY)
       throw new Error("Durandal needs an interactive terminal.");
-    const { session, storage } = await openSession(values.session);
-    await runTerminal(
+    const { storage } = await openSession(values.session);
+    const session = await runTerminal(
       (signal: AbortSignal): ReturnType<typeof openChat> =>
         openChat(storage, models, { ...values, discoverTools: true, signal }),
-      session,
       models,
       values,
     );
-    if (storage.exists()) console.log(`Resume with ${command} --session ${session}`);
+    if (session) console.log(`Resume with ${command} --session ${session}`);
   } finally {
     await models.dispose();
   }

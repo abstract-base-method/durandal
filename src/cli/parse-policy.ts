@@ -1,4 +1,4 @@
-import { permissionModes, toolRules } from "@durandal/hooks";
+import { defaultPolicy, permissionModes, toolRules } from "@durandal/hooks";
 import type { Policy, Rule } from "@durandal/hooks/policy";
 import { toolNames } from "@durandal/tools";
 import { compile, oneOf } from "@earendil-works/pi-schema";
@@ -11,13 +11,13 @@ const ruleValidator = compile(toolRuleSchema);
 export { toolNames };
 
 export function parsePolicy(
-  mode: string = "ask",
+  mode?: string,
   entries: string[] = [],
   defaults: Record<string, Rule> = {},
 ): Policy {
-  if (!modeValidator.check(mode))
+  if (mode !== undefined && !modeValidator.check(mode))
     throw new Error(`Use --permissions with one of ${permissionModes.join(", ")}.`);
-  if (mode !== "by-tool") {
+  if (mode !== undefined && mode !== "by-tool") {
     if (entries.length) throw new Error("--tool requires --permissions by-tool.");
     return { mode };
   }
@@ -29,5 +29,7 @@ export function parsePolicy(
     if (rules.has(name)) throw new Error(`Duplicate tool policy for ${name}.`);
     rules.set(name, rule);
   }
-  return { mode, rules: new Map([...Object.entries(defaults), ...rules]) };
+  // Explicit by-tool policies keep asking for every unlisted tool.
+  const base = mode === undefined ? defaultPolicy().rules : [];
+  return { mode: "by-tool", rules: new Map([...base, ...Object.entries(defaults), ...rules]) };
 }

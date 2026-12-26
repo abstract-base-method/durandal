@@ -23,6 +23,13 @@ export async function openChat(
   }
 
   return {
+    get session(): string {
+      return conversation.name;
+    },
+    get savedSession(): string | undefined {
+      const { store } = conversation;
+      return store?.exists() ? store.name : undefined;
+    },
     permissions: runtime.permissions,
     questions: runtime.questions,
     get catalog(): string[] {
@@ -64,6 +71,7 @@ export async function openChat(
     },
     agents: (selected: string): Promise<AgentView> => conversation.agents(selected),
     history: (): Promise<Line[]> => conversation.history(),
+    newSession: (): Promise<void> => turns.run({ kind: "new" }),
     async reset(name?: string): Promise<void> {
       if (turns.running) throw new Error("Cannot reset during a turn.");
       if (name !== undefined) await select(name);

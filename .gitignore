@@ -1,5 +1,6 @@
 node_modules/
 .durandal/
+.direnv/
 dist/
 /result
 /result-*

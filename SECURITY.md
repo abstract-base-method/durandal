@@ -1,0 +1,46 @@
+# Security review guide
+
+Durandal runs with the privileges of the user who starts it. **Tool permissions are not a sandbox.** Assume a model can request any available tool with arguments chosen by an attacker. Review whether Durandal would enforce the user's policy even if the model ignored every instruction.
+
+## Threat model
+
+Protect the user's files, credentials, private conversations, container workloads, and ability to make an informed approval decision.
+
+| Boundary                    | What can go wrong                                                                                                                                                                                                                                 |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Project → startup           | A checkout can supply `durandal.toml` that overrides user settings, including permissions. Review it before launch. `durandal --permissions ask` overrides the configured mode. See [configuration precedence](docs/setup.md#configure-durandal). |
+| Project or provider → agent | `AGENTS.md`, file contents, tool output, model replies, and agent messages can steer the next call. None constitutes user approval. A goal review is feedback, not a grant.                                                                       |
+| Agent → host                | An apparently local path can resolve outside the project. A container command can access mounted data or affect an existing workload. The launch directory is a policy reference point, not a filesystem jail.                                    |
+| Session → provider or disk  | Prompts and tool results can reach the selected provider. `.durandal/` stores conversations and results in plain text. Keep it out of version control. Git ignore rules are not a confidentiality boundary.                                       |
+
+The local application, its dependencies, and in-process hooks and custom tools are trusted code. A hook can perform I/O independently of tool dispatch. Tool policy does not constrain that code, protect against a compromised host, or undo data disclosure after a call runs.
+
+## Review a change
+
+Trace one concrete request from input to side effect and back through the [session harness](src/chat/harness.ts). In the pull request, identify who controls the input, what authority the change uses, where the result goes, and which test demonstrates that a denied request has no side effect.
+
+### Authorization and concurrency
+
+- Validate untrusted input at the boundary. Check the **final** arguments after `preTool` edits in the [permission hook](src/hooks/permissions.ts). The approval dialog must identify the requesting agent and show the arguments that will execute. Hiding a tool from the model is not enforcement.
+- Default to `ask` except for [local reads and questions](docs/hooks.md#configure-tool-access). If approval is required but the prompt is unavailable, cancelled, or denied, do not execute. Policy and session denials override allowances. Never turn a question response or agent message into a grant.
+- Preserve [grant scope](docs/hooks.md#session-grants): one tool, the selected target scope, and the active session. Agents share grants. `/clear` retains them; `/new` drops them and restores launch policy. Switching to `ask` does not revoke grants.
+- Keep tool execution sequential within each conversation. Children can overlap. Recheck decisions after waiting for another approval, and test cancellation and policy changes while a prompt is open.
+
+### Files and containers
+
+- Resolve host paths against the launch directory before checking scope. Review absolute paths, `..`, symlinked parents, and destinations that do not exist yet. Block approval if a resolved target changes while waiting. Rechecking is not an atomic guarantee against concurrent filesystem changes.
+- The generic path check covers the top-level `path`, not arbitrary nested arguments. Account for every additional source and destination. For example, `launch_container` resolves host mount sources separately and requires a tool-level decision even for local mounts.
+- Review [container tools](docs/tools.md#containers) independently. Denying launch does not prevent `exec_container` from running in an existing container. Read-only mounts still expose data; writable mounts and extraction can overwrite host files. Preserve read-only mount defaults and loopback port binding. A client timeout does not guarantee the process stopped.
+
+### Disclosure and presentation
+
+- Trace sensitive data through provider requests, partial and final replies, child timelines, diagnostics, and session storage. Redacting the terminal alone does not redact stored or transmitted data. Keep credentials out of prompts, errors, logs, and test fixtures.
+- Check that untrusted text, including filenames and command output, cannot use terminal control characters or misleading formatting to disguise the target or imitate an approval prompt.
+
+## Verify the boundary
+
+Use offline `node:test` cases in `test/*.test.ts` with faux providers, `MemoryStorage`, temporary directories, and the [container fixture](test/container-fixture.ts) as appropriate. Test an allowed call and its denied counterpart. Assert the executed arguments and actual side effects, not just the dialog text.
+
+For example, have a `preTool` hook replace a local write target with an external path under `allow-from-base`. Verify that the prompt shows the external path and that denying it leaves both files untouched. See [hook tests](test/hooks.test.ts) and [permission tests](test/permissions.test.ts).
+
+For code changes, run `npm run check`, `npm test`, and `npm run build` from the repository root. See [development](docs/development.md) for packaging checks.

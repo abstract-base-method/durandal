@@ -35,6 +35,7 @@ function chatWindow(
       sent.push(text);
     },
     login: noop,
+    newSession: noop,
     reset: noop,
     async agents(): Promise<never> {
       throw new Error("Unexpected agent browser request");
