@@ -20,7 +20,8 @@ npm ci
 npm run chat
 ```
 
-**Using Nix?** Run `nix run .` from the cloned repository with flakes enabled.
+**Using Nix?** Run `nix run .` from the cloned repository with flakes enabled, or
+[install with Home Manager or NixOS](#nix).
 
 ## Your first chat
 
@@ -72,6 +73,51 @@ and tool permissions.
 > [!IMPORTANT]
 > Keep `.durandal/` out of version control. It stores conversations and tool results in plain text.
 
+## Nix
+
+Run `nix run github:abstract-base-method/durandal` on x64 or ARM64 Linux and macOS.
+For a declarative install, add Durandal to your flake inputs and include `durandal`
+in your `outputs` arguments.
+
+```nix
+inputs.durandal.url = "github:abstract-base-method/durandal";
+```
+
+For **Home Manager**, add this module to your user's `modules` list. Inside a NixOS
+configuration with Home Manager, use it in `home-manager.users.<name>`.
+
+```nix
+{
+  imports = [ durandal.homeModules.default ];
+  programs.durandal = {
+    enable = true;
+    settings = {
+      theme = "eldritch";
+      launchLogo = false;
+    };
+  };
+}
+```
+
+Home Manager writes `$XDG_CONFIG_HOME/durandal/durandal.toml` only when `settings`
+is nonempty. Existing configurations can keep using `durandal.homeManagerModules.default`.
+
+For **NixOS**, add the package to `environment.systemPackages` in a module where
+`durandal` is in scope. Each user keeps their own configuration.
+
+```nix
+{ pkgs, ... }:
+{
+  environment.systemPackages = [
+    durandal.packages.${pkgs.stdenv.hostPlatform.system}.default
+  ];
+}
+```
+
+To build against your own package set, add `durandal.overlays.default` to
+`nixpkgs.overlays`. You can then use `pkgs.durandal` in `environment.systemPackages`
+or set `programs.durandal.package = pkgs.durandal;` in Home Manager.
+
 ## Follow a prompt through the code
 
 1. [Keyboard input](src/ui/bind-input.ts) passes the editor contents to
@@ -101,6 +147,11 @@ Pull requests run `npm run check` and `npm test`. Formatting differences fail th
 Run `npm run format` to fix them locally.
 
 ## Releases
+
+Run `npm run build:release` to build and smoke-test the native executable and write
+its archive to `dist/assets/`. Add `-- --npm` to include `durandal-npm.tgz`.
+These commands use the [release scripts](release/) and publish nothing.
+Run `nix flake check` to build and test the [Nix package](nix/package.nix).
 
 Push an annotated tag such as `v1.2.3` to publish version `1.2.3`. The tag message
 becomes the [release notes](https://github.com/abstract-base-method/durandal/releases).

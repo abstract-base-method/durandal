@@ -7,47 +7,46 @@
   makeWrapper,
   ripgrep,
 }:
+let
+  bunArch = if stdenv.hostPlatform.isAarch64 then "aarch64" else "x64";
+  # A local callPackage can see ignored workspace build outputs.
+  filter =
+    path: type:
+    let
+      name = baseNameOf path;
+    in
+    if type == "directory" then
+      name != "dist" && name != "node_modules"
+    else
+      lib.hasSuffix ".ts" name || name == "package.json" || name == "tsconfig.json";
+  sourceFiles = src: lib.fileset.fromSource (lib.cleanSourceWith { inherit src filter; });
+in
 buildNpmPackage {
   pname = "durandal";
-  version = (lib.importJSON ./package.json).version;
+  version = (lib.importJSON ../package.json).version;
   nodejs = nodejs_24;
   nativeBuildInputs = [ makeWrapper ] ++ lib.optional stdenv.hostPlatform.isLinux autoPatchelfHook;
 
-  src = lib.cleanSourceWith {
-    src = ./.;
-    filter =
-      path: type:
-      let
-        relative = lib.removePrefix "${toString ./.}/" path;
-      in
-      if type == "directory" then
-        (
-          lib.hasPrefix "src/" relative
-          && !builtins.elem (baseNameOf path) [
-            "dist"
-            "node_modules"
-          ]
-        )
-        || builtins.elem relative [
-          "src"
-          "test"
-        ]
-      else
-        lib.hasSuffix ".ts" relative
-        || builtins.elem (baseNameOf path) [
-          "durandal.example.toml"
-          "package.json"
-          "package-lock.json"
-          "tsconfig.check.json"
-          "tsconfig.json"
-        ];
+  src = lib.fileset.toSource {
+    root = ../.;
+    fileset = lib.fileset.unions [
+      ../package.json
+      ../package-lock.json
+      ../tsconfig.json
+      ../tsconfig.check.json
+      ../lint-signatures.ts
+      ../durandal.example.toml
+      (sourceFiles ../src)
+      (sourceFiles ../test)
+      (sourceFiles ../release)
+    ];
   };
   npmDepsHash = "sha256-cVl5VEXxlysIxooLxbhgxE9qIJTzYVl4kYDrYVqfMZ0=";
 
   # Bun's postinstall tries to execute the unpatched Linux binary.
   npmRebuildFlags = lib.optional stdenv.hostPlatform.isLinux "--ignore-scripts";
   preBuild = lib.optionalString stdenv.hostPlatform.isLinux ''
-    bunDir=node_modules/@oven/bun-linux-${if stdenv.hostPlatform.isAarch64 then "aarch64" else "x64"}/bin
+    bunDir=node_modules/@oven/bun-linux-${bunArch}/bin
     autoPatchelf "$bunDir"
     ln -sf "$PWD/$bunDir/bun" node_modules/.bin/bun
   '';
@@ -78,6 +77,7 @@ buildNpmPackage {
 
   meta = {
     description = "Full-screen terminal chat with Pi Durable and permission-controlled filesystem tools";
+    homepage = "https://github.com/abstract-base-method/durandal";
     mainProgram = "durandal";
   };
 }

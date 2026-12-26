@@ -12,20 +12,26 @@
         "aarch64-linux"
         "x86_64-linux"
       ];
+      mkPackage = pkgs: pkgs.callPackage ./nix/package.nix { };
     in
     {
-      homeManagerModules.default = import ./home-manager.nix { inherit self; };
-
       packages = forSystems (
         system:
         let
-          durandal = nixpkgs.legacyPackages.${system}.callPackage ./package.nix { };
+          durandal = mkPackage nixpkgs.legacyPackages.${system};
         in
         {
           inherit durandal;
           default = durandal;
         }
       );
+
+      overlays.default = final: _prev: {
+        durandal = mkPackage final;
+      };
+
+      homeModules.default = import ./nix/home-manager.nix { inherit self; };
+      homeManagerModules = self.homeModules;
 
       checks = forSystems (system: {
         inherit (self.packages.${system}) durandal;

@@ -17,7 +17,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - { runner: ubuntu-24.04, target: linux-amd64 }
+          - { runner: ubuntu-24.04, target: linux-amd64, args: --npm }
           - { runner: ubuntu-24.04-arm, target: linux-arm64 }
           - { runner: macos-15-intel, target: darwin-amd64 }
           - { runner: macos-15, target: darwin-arm64 }
@@ -31,30 +31,12 @@ jobs:
           node-version: 24
           package-manager-cache: false
       - run: npm ci
-      - name: Build and test standalone executable
-        run: |
-          npm run build
-          ./dist/durandal --help | grep -Fx 'durandal --list'
-          mkdir assets
-          tar -czf "assets/durandal-${{ matrix.target }}.tar.gz" -C dist durandal
-      - name: Package the Node CLI
-        if: matrix.target == 'linux-amd64'
-        run: |
-          # Non-version tags also need a unique, npm- and OCI-compatible version.
-          version=${GITHUB_REF_NAME#v}
-          number='(0|[1-9][0-9]*)'
-          part="($number|[0-9]*[a-zA-Z-][a-zA-Z0-9-]*)"
-          semver="^$number\.$number\.$number(-$part(\.$part)*)?$"
-          if [[ ! $version =~ $semver || ${#version} -gt 128 ]]; then
-            version="0.0.0-tag.$GITHUB_RUN_ID"
-          fi
-          npm run build:npm -- "$version"
-          npm pack ./dist/npm --pack-destination assets
-          mv assets/*.tgz assets/durandal-npm.tgz
+      - name: Build and smoke-test release assets
+        run: npm run build:release -- ${{ matrix.args }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: durandal-${{ matrix.target }}
-          path: assets/
+          path: dist/assets/
           if-no-files-found: error
           compression-level: 0
 
@@ -82,7 +64,7 @@ jobs:
       - name: Read release metadata and checksum assets
         working-directory: assets
         run: |
-          sha256sum *.tar.gz *.tgz > SHA256SUMS
+          sha256sum -- *.tar.gz *.tgz > SHA256SUMS
           tar -xOf durandal-npm.tgz package/package.json |
             jq -er '"VERSION=\(.version)", "RELEASE_URL=\(.homepage)"' >> "$GITHUB_ENV"
           echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"

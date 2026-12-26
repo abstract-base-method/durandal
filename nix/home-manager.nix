@@ -1,17 +1,20 @@
 { self }:
-{ config, lib, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 let
   cfg = config.programs.durandal;
+  inherit (pkgs.stdenv.hostPlatform) system;
   toml = pkgs.formats.toml { };
 in
 {
   options.programs.durandal = {
     enable = lib.mkEnableOption "Durandal terminal chat";
-    package = lib.mkOption {
-      type = lib.types.package;
-      default = self.packages.${pkgs.stdenv.hostPlatform.system}.durandal;
-      defaultText = "Durandal from this flake";
-      description = "The Durandal package to install.";
+    package = lib.mkPackageOption self.packages.${system} "durandal" {
+      pkgsText = "durandal.packages.${system}";
     };
     settings = lib.mkOption {
       type = toml.type;

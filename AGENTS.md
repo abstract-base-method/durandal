@@ -31,5 +31,5 @@ Node.js 24+, npm workspaces, strict TypeScript. Run commands from the repository
 - Cover behavior changes and failure paths in `test/*.test.ts` with `node:test`. Keep tests
   offline with faux providers, `MemoryStorage`, and temporary directories.
 - For code changes, run `npm run check`, `npm test`, and `npm run build`.
-- After lockfile changes, refresh `npmDepsHash` in `package.nix` with
+- After lockfile changes, refresh `npmDepsHash` in `nix/package.nix` with
   `prefetch-npm-deps package-lock.json`. Run `nix flake check` for packaging changes.
