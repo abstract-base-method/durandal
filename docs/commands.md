@@ -8,18 +8,18 @@ Type `/` at the start of a prompt, then type to filter. Use **↑** and **↓** 
 
 Brackets mark optional arguments. In a picker, press **Enter** to confirm or **Esc** to cancel.
 
-| Command | Action | During a turn? |
-| --- | --- | --- |
-| `/login [query]` | Connect a provider or subscription. Use the query to filter sign-in options. | No |
-| `/model [query]` | Pick a model without losing chat history. Use the query to filter models. | Yes |
-| `/effort [level]` | Pick a reasoning level or set it directly, e.g. `/effort high`. Levels vary by model. | Yes |
-| `/permissions [mode]` | Pick a [tool access mode](hooks.md#configure-tool-access) or set it for this session, e.g. `/permissions ask`. | Yes |
-| `/goal <request>` | Work until a reviewer confirms completion or reports a blocker. | Yes |
-| `/agents` | Browse the agent tree and read child chats. Press **←** to return to the main chat. | Yes |
-| `/new` | Start a new session. Keep the model and effort, restore launch permissions, and drop session grants and denials. | No |
-| `/clear` | Reset the active context. Keep the session name and permissions. | No |
-| `/help` | Show commands and shortcuts. | No |
-| `/quit` | Exit and print the resume command for a saved session. | No |
+| Command               | Action                                                                                                           | During a turn? |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------- | -------------- |
+| `/login [query]`      | Connect a provider or subscription. Use the query to filter sign-in options.                                     | No             |
+| `/model [query]`      | Pick a model without losing chat history. Use the query to filter models.                                        | Yes            |
+| `/effort [level]`     | Pick a reasoning level or set it directly, e.g. `/effort high`. Levels vary by model.                            | Yes            |
+| `/permissions [mode]` | Pick a [tool access mode](hooks.md#configure-tool-access) or set it for this session, e.g. `/permissions ask`.   | Yes            |
+| `/goal <request>`     | Work until a reviewer confirms completion or reports a blocker.                                                  | Yes            |
+| `/agents`             | Browse the agent tree and read child chats. Press **←** to return to the main chat.                              | Yes            |
+| `/new`                | Start a new session. Keep the model and effort, restore launch permissions, and drop session grants and denials. | No             |
+| `/clear`              | Reset the active context. Keep the session name and permissions.                                                 | No             |
+| `/help`               | Show commands and shortcuts.                                                                                     | No             |
+| `/quit`               | Exit and print the resume command for a saved session.                                                           | No             |
 
 ### While Durandal is working
 
@@ -33,16 +33,20 @@ Typing `/goal` alone leaves the command in the editor for you to finish.
 
 **Esc** in the main chat interrupts the current turn **and cancels queued prompts and goals**. Press **↑** to recall and edit them.
 
+### Inspect tool calls
+
+Tool calls appear as they run. When the turn ends, the timeline replaces them with a summary showing the call count and total turn duration. Click the summary to show the calls, then click a call to inspect its arguments and result. Click the summary again to hide the calls. Starting a new turn collapses all open summaries.
+
 ### Keyboard shortcuts
 
-| Keys | Action |
-| --- | --- |
-| **Ctrl+M** | Choose a model. |
-| **Ctrl+T** | Choose a reasoning level. |
-| **Ctrl+O** | Inspect tool calls. Move with **↑** and **↓**. Press **Esc** to return. |
-| **Alt+Enter** | Insert a line break. |
-| **Ctrl+G** | Open the prompt in an external editor. |
-| `$` + partial filename, then **Tab** | Insert the selected path. |
+| Keys                                 | Action                                                                  |
+| ------------------------------------ | ----------------------------------------------------------------------- |
+| **Ctrl+M**                           | Choose a model.                                                         |
+| **Ctrl+T**                           | Choose a reasoning level.                                               |
+| **Ctrl+O**                           | Inspect tool calls. Move with **↑** and **↓**. Press **Esc** to return. |
+| **Alt+Enter**                        | Insert a line break.                                                    |
+| **Ctrl+G**                           | Open the prompt in an external editor.                                  |
+| `$` + partial filename, then **Tab** | Insert the selected path.                                               |
 
 ### Terminal notifications
 
@@ -65,16 +69,16 @@ durandal --session retry-fix --permissions ask
 
 Flags override [configuration files and environment settings](setup.md#configure-durandal).
 
-| Option | Action |
-| --- | --- |
-| `-h`, `--help` | Print usage and settings. |
-| `--list` | List available models. |
-| `-m`, `--model <provider/id>` | Start with a model from `durandal --list`. |
-| `-s`, `--session <name>` | Start or resume a named session. |
-| `--permissions <mode>` | Set the launch permission mode (default: `by-tool`). |
-| `--tool <name>=<rule>` | Set a [tool rule](hooks.md#configure-tool-access) in `by-tool` mode. Repeat for other tools. |
-| `--decision-model <provider/id>` | Skip the picker and set the review model for [intelligent permissions](hooks.md#intelligent-permissions). |
-| `--max-concurrent-completions <count>` | Limit simultaneous model calls. Use a positive integer (default: `10`). |
-| `--theme <name>` | Select a built-in or custom theme. |
-| `--launch-logo`, `--no-launch-logo` | Show or skip the launch animation. |
-| `--notifications`, `--no-notifications` | Enable or disable terminal notifications (default: on). |
+| Option                                  | Action                                                                                                    |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `-h`, `--help`                          | Print usage and settings.                                                                                 |
+| `--list`                                | List available models.                                                                                    |
+| `-m`, `--model <provider/id>`           | Start with a model from `durandal --list`.                                                                |
+| `-s`, `--session <name>`                | Start or resume a named session.                                                                          |
+| `--permissions <mode>`                  | Set the launch permission mode (default: `by-tool`).                                                      |
+| `--tool <name>=<rule>`                  | Set a [tool rule](hooks.md#configure-tool-access) in `by-tool` mode. Repeat for other tools.              |
+| `--decision-model <provider/id>`        | Skip the picker and set the review model for [intelligent permissions](hooks.md#intelligent-permissions). |
+| `--max-concurrent-completions <count>`  | Limit simultaneous model calls. Use a positive integer (default: `10`).                                   |
+| `--theme <name>`                        | Select a built-in or custom theme.                                                                        |
+| `--launch-logo`, `--no-launch-logo`     | Show or skip the launch animation.                                                                        |
+| `--notifications`, `--no-notifications` | Enable or disable terminal notifications (default: on).                                                   |

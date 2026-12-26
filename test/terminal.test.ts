@@ -74,6 +74,39 @@ async function startTerminal(
   return { terminal, chat, running, frame, submit };
 }
 
+test("completed tool turns collapse and remain keyboard accessible", {
+  timeout: 8000,
+}, async (t: TestContext): Promise<void> => {
+  const faux = fauxProvider({ models: [{ id: "tools" }], tokensPerSecond: 100000 });
+  faux.setResponses([
+    fauxAssistantMessage(fauxUse("read_file", { path: "package.json" }), { stopReason: "toolUse" }),
+    fauxAssistantMessage(fauxUse("read_file", { path: "missing-file" }), { stopReason: "toolUse" }),
+    fauxAssistantMessage("Finished reading"),
+    fauxAssistantMessage("No more calls"),
+  ]);
+  const { terminal, running, frame, submit } = await startTerminal(
+    t,
+    faux.provider,
+    `${faux.provider.id}/tools`,
+  );
+  submit("read both files");
+  await t.waitFor((): void => assert.match(frame(), /Executed 2 tools - turn duration \d+s/));
+  assert.match(frame(), /Finished reading/);
+  assert.doesNotMatch(frame(), /read_file/);
+  terminal.input("\x0f");
+  assert.match(frame(), /▾ #2 root .*read_file error/);
+  terminal.input("\x1b");
+  assert.doesNotMatch(frame(), /read_file/);
+  submit("anything else?");
+  await t.waitFor((): void => {
+    const view = frame();
+    assert.match(view, /No more calls/);
+    assert.doesNotMatch(view, /Working|Executed 0 tools|read_file/);
+  });
+  submit("/quit");
+  await running;
+});
+
 test("queued prompts run in order, preserve drafts and stop on failure", {
   timeout: 8000,
 }, async (t: TestContext): Promise<void> => {

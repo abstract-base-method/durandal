@@ -72,7 +72,7 @@ test("turn time includes all smaller units at each boundary", (): void => {
   assert.equal(formatElapsed(183_845_000), "2d 3h 4m 5s");
 });
 
-test("clicks toggle individual tools in a scrolled group across refreshes", (t: TestContext): void => {
+test("clicks toggle individual tools and completed turns across refreshes", (t: TestContext): void => {
   const terminal = new VirtualTerminal();
   const tui = new TestScreen(terminal);
   const screen = new Screen(tui, "tools");
@@ -92,6 +92,7 @@ test("clicks toggle individual tools in a scrolled group across refreshes", (t: 
     { ...tool, order: 2, group: 10, status: "running" },
     { ...tool, order: 3 },
   ];
+  screen.transcript.startTurn();
   screen.transcript.setHistory(lines);
   tui.start();
   t.after((): void => tui.stop({ preserveScreen: true }));
@@ -117,6 +118,32 @@ test("clicks toggle individual tools in a scrolled group across refreshes", (t: 
   assert.doesNotMatch(tui.frame().join("\n"), /"arguments"/);
   click("update");
   assert.doesNotMatch(tui.frame().join("\n"), /▾/);
+  screen.transcript.finishTurn(3_723_456);
+  const summary = "Executed 3 tools - turn duration 1h 2m 3s";
+  const collapsed = tui.frame().join("\n");
+  assert.ok(collapsed.includes(summary), collapsed);
+  assert.match(collapsed, /update/);
+  assert.doesNotMatch(collapsed, /tool calls|echo/);
+  click(summary);
+  screen.transcript.setHistory(lines);
+  tui.frame();
+  tui.scrollToBottom();
+  assert.match(tui.frame().join("\n"), /2 tool calls.*#1.*#2.*update.*#3/s);
+  click(summary);
+  assert.doesNotMatch(tui.frame().join("\n"), /echo/);
+  click(summary);
+  screen.transcript.startTurn();
+  assert.doesNotMatch(tui.frame().join("\n"), /echo/);
+  tui.scrollToBottom();
+  screen.transcript.setHistory([...lines, { ...tool, order: 4 }]);
+  assert.match(tui.frame().join("\n"), /#4/);
+  screen.transcript.finishTurn(65_000);
+  const both = tui.frame().join("\n");
+  assert.ok(both.includes(summary), both);
+  assert.match(both, /Executed 1 tools - turn duration 1m 5s/);
+  screen.transcript.setHistory([]);
+  screen.transcript.setHistory([{ ...tool, order: 1 }]);
+  assert.match(tui.frame().join("\n"), /#1/);
   terminal.input("z");
   assert.equal(screen.composer.editor.getText(), "z");
 });

@@ -60,8 +60,12 @@ export async function createTurnQueue(
     interrupted = false;
     let failed = false;
     const isPrompt = work.kind === "message" || work.kind === "goal";
-    if (isPrompt) status.setTurn("working");
-    screen.turn = { started: Date.now(), reviewing: false, pending };
+    if (isPrompt) {
+      transcript.startTurn();
+      status.setTurn("working");
+    }
+    const started = Date.now();
+    screen.turn = { started, reviewing: false, pending };
     screen.notice = "";
     let ticks = 0;
     const timer = setInterval((): void => {
@@ -76,10 +80,12 @@ export async function createTurnQueue(
       screen.warn(error);
     } finally {
       clearInterval(timer);
+      const duration = Date.now() - started;
       history = await chat.history();
       screen.turn = undefined;
       screen.agents?.refresh();
       refresh();
+      if (isPrompt) transcript.finishTurn(duration);
     }
     if ((interrupted || failed) && pending.length) {
       const count = pending.length;
