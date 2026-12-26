@@ -46,7 +46,7 @@ Each of the three checks must score at least 0.95 for the call to run automatica
 - The risk to machine stability and data is low.
 - The call and its side effects align with the user's current intent.
 
-The tool history marks that call **intelligently approved**. The approval applies once. A lower score on any check opens the usual approval dialog. A model can misjudge risk, so use `ask` when you need to review each action yourself.
+The timeline marks that call **intelligently approved** using your theme's `green` color. The approval applies once. A lower score on any check opens the usual approval dialog. A model can misjudge risk, so use `ask` when you need to review each action yourself.
 
 Durandal exits with an error if the provider has no available decision model, a decision request fails, or the response is invalid. This also applies when switching modes or providers. To resume with manual approval, run `durandal --session <name> --permissions ask`.
 

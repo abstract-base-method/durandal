@@ -8,11 +8,13 @@ import {
   stripTerminalSequences,
   visibleWidth,
 } from "@earendil-works/pi-tui";
+import type { ToolLine } from "../src/chat/line.ts";
 import { launchFrame } from "../src/ui/launch/frame.ts";
 import { playLaunch } from "../src/ui/launch/play.ts";
 import { Screen } from "../src/ui/screen.ts";
 import { ThemedTui } from "../src/ui/theme/themed-tui.ts";
 import { themes } from "../src/ui/theme/themes.ts";
+import { toolRows } from "../src/ui/tool-line.ts";
 import { VirtualTerminal } from "./virtual-terminal.ts";
 
 test("palette covers the viewport, restores foreground and leaves system colors alone", (t: TestContext): void => {
@@ -50,6 +52,51 @@ test("palette covers the viewport, restores foreground and leaves system colors 
         assert.ok(first.includes("\x1b[36mtest"));
         assert.ok(!first.includes("\x1b[48;"));
       }
+    } finally {
+      tui.stop();
+    }
+  }
+});
+
+test("only intelligent approvals use theme green in collapsed and expanded tool headings", (t: TestContext): void => {
+  const env = process.env;
+  t.after((): void => {
+    process.env = env;
+  });
+  process.env = { ...env, FORCE_COLOR: "1" };
+  Reflect.deleteProperty(process.env, "NO_COLOR");
+  const tool: ToolLine = {
+    role: "tool",
+    order: 1,
+    agent: "root",
+    name: "read",
+    args: {},
+    text: "ok",
+    status: "done",
+  };
+  const approved: ToolLine = { ...tool, intelligentlyApproved: true };
+  for (const [name, palette] of themes) {
+    const terminal = new VirtualTerminal();
+    const tui = new ThemedTui(terminal, palette);
+    tui.setLayoutRoot({
+      render: (width: number): string[] => [
+        ...toolRows(tool, width, false),
+        ...toolRows(approved, width, false),
+        ...toolRows(approved, width, true),
+      ],
+      invalidate(): void {},
+    });
+    tui.start();
+    try {
+      tui.renderNow();
+      const [manual = "", collapsed = "", expanded = ""] = tui.getScreenLines();
+      const mode = getTerminalColorMode();
+      const green = palette ? foregroundAnsi(parseColor(palette.green), mode) : "\x1b[32m";
+      const muted = palette ? foregroundAnsi(parseColor(palette.muted), mode) : "\x1b[90m";
+      assert.ok(!manual.includes(green), name);
+      for (const row of [collapsed, expanded])
+        assert.ok(row.includes(`${green}intelligently approved`), name);
+      assert.ok(collapsed.includes(`${muted} {} → ok`), name);
     } finally {
       tui.stop();
     }
