@@ -1,5 +1,5 @@
 import { obj, oneOf, str } from "@earendil-works/pi-schema";
-import { parameters } from "../parameters.ts";
+import { parameters } from "../core/index.ts";
 
 export const searchSchema = obj({
   ...parameters.directory,

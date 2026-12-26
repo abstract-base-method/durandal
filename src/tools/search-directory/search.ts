@@ -1,9 +1,7 @@
-import type { Static } from "@earendil-works/pi-schema";
-import { Directory, type DirectoryEntry } from "../directory.ts";
-import type { Hit, SearchEngine } from "./engine.ts";
+import type { Directory, DirectoryEntry } from "../core/index.ts";
+import type { Hit, SearchEngine, SearchQuery } from "./engine.ts";
 import { nativeSearch } from "./native.ts";
 import { ripgrep } from "./ripgrep.ts";
-import type { searchSchema } from "./schema.ts";
 
 const findHits: SearchEngine = async (directory, query, signal) => {
   try {
@@ -15,11 +13,11 @@ const findHits: SearchEngine = async (directory, query, signal) => {
 };
 
 export async function search(
-  args: Static<typeof searchSchema>,
+  directory: Directory,
+  query: SearchQuery,
   signal?: AbortSignal,
 ): Promise<(DirectoryEntry & Hit)[]> {
-  const directory = new Directory(args);
-  const hits = await findHits(directory, args, signal);
+  const hits = await findHits(directory, query, signal);
   const metadata = new Map<string, DirectoryEntry>();
   const rows = [];
   for (const hit of hits) {

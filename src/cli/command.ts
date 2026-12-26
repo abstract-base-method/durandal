@@ -1,1 +1,1 @@
-export const command = "bun" in process.versions ? "durandal" : "npm run chat --";
+export const command = import.meta.url.endsWith(".ts") ? "npm run chat --" : "durandal";

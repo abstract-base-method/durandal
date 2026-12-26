@@ -1,5 +1,5 @@
 import type { Stats } from "node:fs";
-import { lstat, readdir } from "node:fs/promises";
+import { lstat, mkdir, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { Static } from "@earendil-works/pi-schema";
 import { Ignore } from "./ignore.ts";
@@ -14,6 +14,20 @@ export interface DirectoryEntry {
 
 type Traversal = Static<typeof directorySchema>;
 
+export interface Directory {
+  readonly root: string;
+  entries(signal?: AbortSignal, kind?: "all" | "files"): AsyncIterable<string>;
+  describe(path: string): Promise<DirectoryEntry>;
+}
+
+export interface DirectoryReader {
+  open(options: Traversal): Directory;
+}
+
+export interface DirectoryWriter {
+  create(path: string, recursive: boolean): Promise<void>;
+}
+
 function entryType(stat: Stats): DirectoryEntry["type"] {
   if (stat.isDirectory()) return "directory";
   if (stat.isSymbolicLink()) return "symlink";
@@ -21,7 +35,7 @@ function entryType(stat: Stats): DirectoryEntry["type"] {
   return "other";
 }
 
-export class Directory {
+class LocalDirectory implements Directory {
   readonly root: string;
   readonly depth: number;
 
@@ -66,6 +80,15 @@ export class Directory {
   }
 }
 
+export const localDirectories: DirectoryReader & DirectoryWriter = {
+  open(options: Traversal): Directory {
+    return new LocalDirectory(options);
+  },
+  async create(path: string, recursive: boolean): Promise<void> {
+    await mkdir(path, { recursive });
+  },
+};
+
 export function filePaths(path: string, signal: AbortSignal): AsyncGenerator<string> {
-  return new Directory({ path, recursive: true }).entries(signal, "files");
+  return new LocalDirectory({ path, recursive: true }).entries(signal, "files");
 }

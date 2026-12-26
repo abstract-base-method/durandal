@@ -1,27 +1,24 @@
-import { type ExecFileException, execFile } from "node:child_process";
 import { basename } from "node:path";
 import { compile, int, lit, obj, str } from "@earendil-works/pi-schema";
+import { runMatcher } from "../core/index.ts";
 import type { Hit, SearchEngine } from "./engine.ts";
 
-function run(root: string, args: string[], signal?: AbortSignal, input?: string): Promise<string> {
-  return new Promise<string>(
-    (resolve: (value: string) => void, reject: (reason: unknown) => void): void => {
-      const child = execFile(
-        "rg",
-        ["--no-config", "--color=never", ...args],
-        { cwd: root, signal, maxBuffer: 16 * 1024 * 1024 },
-        (error: ExecFileException | null, stdout: string, stderr: string): void => {
-          if (!error || error.code === 1) resolve(stdout);
-          else if (stderr) reject(new Error(stderr.trim()));
-          else reject(error);
-        },
-      );
-      child.stdin?.on("error", (error: NodeJS.ErrnoException): void => {
-        if (error.code !== "EPIPE") reject(error);
-      });
-      child.stdin?.end(input);
-    },
+async function run(
+  root: string,
+  args: string[],
+  signal?: AbortSignal,
+  input?: string,
+): Promise<string> {
+  const result = await runMatcher(
+    "rg",
+    ["--no-config", "--color=never", ...args],
+    root,
+    signal,
+    input,
   );
+  if (result.ok) return result.stdout;
+  if (result.stderr) throw new Error(result.stderr.trim());
+  throw result.error;
 }
 
 const matchRecord = compile(

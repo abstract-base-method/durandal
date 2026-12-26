@@ -48,6 +48,11 @@ test("directory tools honor depth and return file metadata, regex hits and match
   assert.match(results, /"type":"directory"/);
   assert.match(results, /a\.txt/);
   const query = { path, pattern: "match [0-9]+", target: "content" as const };
+  assert.equal(await invoke("search_directory", { ...query, pattern: "absent" }), "[]");
+  assert.match(
+    await invoke("search_directory", { ...query, pattern: "[" }),
+    /regex|regular expression/i,
+  );
   const shallow = await invoke("search_directory", query);
   assert.match(shallow, /\.hidden/);
   assert.doesNotMatch(shallow, /a\.txt/);

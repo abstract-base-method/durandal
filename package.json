@@ -16,6 +16,7 @@
     "test": "node --conditions=development --test test/*.test.ts && bun test --conditions=development test/session-store.test.ts",
     "dev": "node --conditions=development --watch src/index.ts",
     "build": "npm run typecheck && npm run compile -- --outfile dist/durandal",
+    "build:npm": "node package-cli.ts",
     "compile": "bun build --compile --conditions=development --no-compile-autoload-dotenv --no-compile-autoload-bunfig src/index.ts",
     "start": "./dist/durandal",
     "typecheck": "tsc --project tsconfig.check.json",

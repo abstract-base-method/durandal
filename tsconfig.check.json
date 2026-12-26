@@ -5,6 +5,6 @@
     "rootDir": ".",
     "tsBuildInfoFile": "node_modules/.cache/durandal/check.tsbuildinfo"
   },
-  "include": ["src/**/*.ts", "test/**/*.ts", "lint-signatures.ts"],
+  "include": ["src/**/*.ts", "test/**/*.ts", "lint-signatures.ts", "package-cli.ts"],
   "exclude": ["**/dist", "node_modules"]
 }

@@ -1,0 +1,142 @@
+name: Release
+
+on:
+  push:
+    tags: ["**"]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    if: github.event.created
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    needs: check
+    strategy:
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, target: linux-amd64 }
+          - { runner: ubuntu-24.04-arm, target: linux-arm64 }
+          - { runner: macos-15-intel, target: darwin-amd64 }
+          - { runner: macos-15, target: darwin-arm64 }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci
+      - name: Build and test standalone executable
+        run: |
+          npm run build
+          ./dist/durandal --help | grep -Fx 'durandal --list'
+          mkdir assets
+          tar -czf "assets/durandal-${{ matrix.target }}.tar.gz" -C dist durandal
+      - name: Package the Node CLI
+        if: matrix.target == 'linux-amd64'
+        run: |
+          # Non-version tags also need a unique, npm- and OCI-compatible version.
+          version=${GITHUB_REF_NAME#v}
+          number='(0|[1-9][0-9]*)'
+          part="($number|[0-9]*[a-zA-Z-][a-zA-Z0-9-]*)"
+          semver="^$number\.$number\.$number(-$part(\.$part)*)?$"
+          if [[ ! $version =~ $semver || ${#version} -gt 128 ]]; then
+            version="0.0.0-tag.$GITHUB_RUN_ID"
+          fi
+          npm run build:npm -- "$version"
+          npm pack ./dist/npm --pack-destination assets
+          mv assets/*.tgz assets/durandal-npm.tgz
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: durandal-${{ matrix.target }}
+          path: assets/
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          registry-url: https://npm.pkg.github.com
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: durandal-*
+          merge-multiple: true
+          path: assets
+      - name: Read release metadata and checksum assets
+        working-directory: assets
+        run: |
+          sha256sum *.tar.gz *.tgz > SHA256SUMS
+          tar -xOf durandal-npm.tgz package/package.json |
+            jq -er '"VERSION=\(.version)", "RELEASE_URL=\(.homepage)"' >> "$GITHUB_ENV"
+          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Publish the Linux image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          tags=(-t "$IMAGE:$VERSION")
+          if [[ $VERSION != *-* ]]; then tags+=(-t "$IMAGE:latest"); fi
+          docker buildx build --push --platform linux/amd64,linux/arm64 "${tags[@]}" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.url=$RELEASE_URL" \
+            -f Dockerfile assets
+      - name: Publish the npm package
+        env:
+          NODE_AUTH_TOKEN: ${{ github.token }}
+        run: |
+          channel=latest
+          if [[ $VERSION == *-* ]]; then channel=next; fi
+          registry=https://npm.pkg.github.com
+          package=./assets/durandal-npm.tgz
+          if ! npm publish "$package" --ignore-scripts --registry="$registry" --tag "$channel"; then
+            # A retry after a release upload failure may find this exact tarball already published.
+            integrity=$(npm view "@${GITHUB_REPOSITORY,,}@$VERSION" dist.integrity --registry="$registry")
+            test "$integrity" = "sha512-$(openssl dgst -sha512 -binary "$package" | openssl base64 -A)"
+          fi
+      - name: Publish release notes and downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          options=(--verify-tag --notes-file release.md)
+          if [[ $VERSION == *-* ]]; then options+=(--prerelease); fi
+          if [[ $(git cat-file -t "$GITHUB_REF") == tag ]]; then
+            git for-each-ref --format='%(contents:subject)%0a%0a%(contents:body)' "$GITHUB_REF" > release.md
+          else
+            options+=(--generate-notes)
+          fi
+          repo="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          name=${GITHUB_REPOSITORY#*/}
+          download="$repo/releases/download/${RELEASE_URL##*/}"
+          cat >> release.md <<EOF
+
+          ## Install
+
+          - [Container image]($repo/pkgs/container/$name) · \`docker run --rm -it -v "\$PWD:/work" $IMAGE:$VERSION\`
+          - [npm package]($repo/pkgs/npm/$name) · \`npm install -g "$download/durandal-npm.tgz"\`
+          - Linux · [x64]($download/durandal-linux-amd64.tar.gz) · [ARM64]($download/durandal-linux-arm64.tar.gz)
+          - macOS · [Intel]($download/durandal-darwin-amd64.tar.gz) · [Apple silicon]($download/durandal-darwin-arm64.tar.gz)
+          - [SHA-256 checksums]($download/SHA256SUMS)
+          EOF
+          gh release create "${options[@]}" -- "$GITHUB_REF_NAME" assets/* >> "$GITHUB_STEP_SUMMARY"

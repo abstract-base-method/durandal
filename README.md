@@ -45,8 +45,26 @@ Durandal asks before each tool call by default. Review the request, then approve
 
 ## Use Durandal in your own project
 
-Run `npm run build` in the Durandal repository. Copy `dist/durandal` to a directory
-on your `PATH`, then run `durandal` from your project directory.
+Download a standalone archive from the [latest release](https://github.com/abstract-base-method/durandal/releases/latest)
+for Linux or macOS. Extract `durandal` into a directory on your `PATH`. To build it
+from source, run `npm run build` and copy `dist/durandal` there.
+
+With Node.js 24+, you can install the release tarball directly.
+
+```sh
+npm install -g https://github.com/abstract-base-method/durandal/releases/latest/download/durandal-npm.tgz
+durandal --help
+```
+
+If your package manager already uses [GitHub Packages](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-npm-registry)
+for the `@abstract-base-method` scope, use `npm install -g @abstract-base-method/durandal`.
+
+Run `durandal` from your project directory, or mount the project at `/work` in Docker.
+The container runs as UID 1000. Mount a named volume to keep provider credentials across runs.
+
+```sh
+docker run --rm -it -v "$PWD:/work" -v durandal-home:/home/durandal ghcr.io/abstract-base-method/durandal:latest
+```
 
 See [durandal.example.toml](durandal.example.toml) for themes, model defaults,
 and tool permissions.
@@ -65,10 +83,31 @@ and tool permissions.
    [transcript](src/ui/transcript.ts). The [harness](src/chat/harness.ts) connects
    tools and hooks. Permissions apply after `preTool` edits the arguments.
 
+Each built-in tool has its own directory under [src/tools](src/tools). Its entry point
+implements [`ToolModule`](src/tools/core/tool.ts) and declares the service it needs.
+The [registry](src/tools/index.ts) supplies that service when it creates the session's tools.
+
 Each conversation runs tool calls in order. The `subagent` tool's `spawn` action waits
 for one child to finish. To run children concurrently, use `launch` for each task,
-then `wait` for each returned ID. The agents in a session share a [file writer](src/tools/file-writer.ts)
+then `wait` for each returned ID. The agents in a session share a [file writer](src/tools/core/file-writer.ts)
 that keeps each read and edit together.
 
 Run `npm run check`, `npm test`, and `npm run build` from the repository root.
 The tests use local providers and temporary projects, so you can run them without an API key.
+
+## Pull request CI
+
+Pull requests run `npm run check` and `npm test`. Formatting differences fail the check.
+Run `npm run format` to fix them locally.
+
+## Releases
+
+Push an annotated tag such as `v1.2.3` to publish version `1.2.3`. The tag message
+becomes the [release notes](https://github.com/abstract-base-method/durandal/releases).
+GitHub generates notes for lightweight tags. The workflow reruns CI, builds for x64
+and ARM64, and publishes the image and npm package with the repository's `GITHUB_TOKEN`.
+The release includes download links and SHA-256 checksums. Check the visibility of
+both GitHub packages after the first release.
+
+Stable versions update `latest`. Prereleases such as `v1.2.3-rc.1` use npm's `next` tag
+and a versioned image. Other tag names get a prerelease version of `0.0.0-tag.<run-id>`.

@@ -1,10 +1,8 @@
 import { lstat } from "node:fs/promises";
 import { join } from "node:path";
-import type { ConversationId } from "@earendil-works/pi-durable";
 import { Ignore } from "./ignore.ts";
 import { textFile } from "./text-file.ts";
 
-export type OnRead = (path: string, id: ConversationId) => Promise<void>;
 export type InstructionFile = { path: string; text: string };
 
 export async function agentInstructions(directory: string): Promise<InstructionFile> {

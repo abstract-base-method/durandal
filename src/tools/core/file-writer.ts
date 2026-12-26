@@ -2,9 +2,13 @@ import { textFile } from "./text-file.ts";
 
 type Content = string | ((current: string) => string);
 
+export interface FileWriter {
+  write(path: string, content: Content, signal?: AbortSignal): Promise<void>;
+}
+
 // Different conversations can edit the same file. Keep each read, transformation,
 // and write together, even when a sibling agent is waiting to make another edit.
-export class FileWriter {
+export class SequentialFileWriter implements FileWriter {
   private tail = Promise.resolve();
 
   write(path: string, content: Content, signal?: AbortSignal): Promise<void> {
