@@ -41,7 +41,7 @@ buildNpmPackage {
       (sourceFiles ../release)
     ];
   };
-  npmDepsHash = "sha256-cVl5VEXxlysIxooLxbhgxE9qIJTzYVl4kYDrYVqfMZ0=";
+  npmDepsHash = "sha256-FDQqQxwTsb1sU1ZHYgXssJTNDCndLdvMZN1iQV/2Mx4=";
 
   # Bun's postinstall tries to execute the unpatched Linux binary.
   npmRebuildFlags = lib.optional stdenv.hostPlatform.isLinux "--ignore-scripts";
