@@ -8,18 +8,18 @@ Type `/` at the start of a prompt to see available commands. Keep typing to narr
 
 Square brackets mark optional arguments. In a picker, press **Enter** to confirm or **Esc** to cancel.
 
-| Command | What it does | During a turn |
-| --- | --- | --- |
-| `/login [query]` | Connect a provider or subscription. The query filters the sign-in options. | No |
-| `/model [query]` | Open the model picker, optionally filtered by the query. Switching models keeps the chat history. | Yes |
-| `/effort [level]` | Choose a reasoning level or set one directly, such as `/effort high`. Available levels depend on the model. | Yes |
-| `/permissions [mode]` | Choose a [tool access mode](hooks.md#configure-tool-access) or set one directly, such as `/permissions ask`. This affects only the current session. | Yes |
-| `/goal <request>` | Work on a request until a reviewer confirms completion or reports a blocker. With no request, leave `/goal ` in the editor for you to finish. | Yes |
-| `/agents` | Browse the agent tree and read child conversations. Press **←** to return to the main chat. | Yes |
-| `/new` | Start a new session with a generated name. Keep the model and effort, restore launch permissions, and drop session grants. | No |
-| `/clear` | Reset the active context without changing the session name or permissions. | No |
-| `/help` | Show commands and shortcuts. | No |
-| `/quit` | Exit and print the resume command if the session was saved. | No |
+| Command               | What it does                                                                                                                                        | During a turn |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| `/login [query]`      | Connect a provider or subscription. The query filters the sign-in options.                                                                          | No            |
+| `/model [query]`      | Open the model picker, optionally filtered by the query. Switching models keeps the chat history.                                                   | Yes           |
+| `/effort [level]`     | Choose a reasoning level or set one directly, such as `/effort high`. Available levels depend on the model.                                         | Yes           |
+| `/permissions [mode]` | Choose a [tool access mode](hooks.md#configure-tool-access) or set one directly, such as `/permissions ask`. This affects only the current session. | Yes           |
+| `/goal <request>`     | Work on a request until a reviewer confirms completion or reports a blocker. With no request, leave `/goal ` in the editor for you to finish.       | Yes           |
+| `/agents`             | Browse the agent tree and read child conversations. Press **←** to return to the main chat.                                                         | Yes           |
+| `/new`                | Start a new session with a generated name. Keep the model and effort, restore launch permissions, and drop session grants.                          | No            |
+| `/clear`              | Reset the active context without changing the session name or permissions.                                                                          | No            |
+| `/help`               | Show commands and shortcuts.                                                                                                                        | No            |
+| `/quit`               | Exit and print the resume command if the session was saved.                                                                                         | No            |
 
 ### While Durandal is working
 
@@ -46,16 +46,16 @@ Run `durandal` from your project directory. For example, to open a named session
 durandal --session retry-fix --permissions ask
 ```
 
-| Option | What it does |
-| --- | --- |
-| `-h`, `--help` | Print usage and available settings. |
-| `--list` | List available models. |
-| `-m`, `--model <provider/id>` | Start with a model from `durandal --list`. |
-| `-s`, `--session <name>` | Start or resume a named session. |
-| `--permissions <mode>` | Set the launch permission mode. The default is `ask`. |
-| `--tool <name>=<rule>` | Set a rule for one tool in `by-tool` mode. Repeat for additional tools. See [tool access rules](hooks.md#configure-tool-access). |
-| `--max-concurrent-completions <count>` | Limit simultaneous model calls. Use a positive integer (default `10`). |
-| `--theme <name>` | Select a built-in or custom theme. |
-| `--launch-logo`, `--no-launch-logo` | Show or skip the launch animation. |
+| Option                                 | What it does                                                                                                                     |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `-h`, `--help`                         | Print usage and available settings.                                                                                              |
+| `--list`                               | List available models.                                                                                                           |
+| `-m`, `--model <provider/id>`          | Start with a model from `durandal --list`.                                                                                       |
+| `-s`, `--session <name>`               | Start or resume a named session.                                                                                                 |
+| `--permissions <mode>`                 | Set the launch permission mode. The default is `ask`.                                                                            |
+| `--tool <name>=<rule>`                 | Set a rule for one tool in `by-tool` mode. Repeat for additional tools. See [tool access rules](hooks.md#configure-tool-access). |
+| `--max-concurrent-completions <count>` | Limit simultaneous model calls. Use a positive integer (default `10`).                                                           |
+| `--theme <name>`                       | Select a built-in or custom theme.                                                                                               |
+| `--launch-logo`, `--no-launch-logo`    | Show or skip the launch animation.                                                                                               |
 
 Command-line options override [configuration files and environment settings](setup.md#configure-durandal).
