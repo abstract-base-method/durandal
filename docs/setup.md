@@ -1,0 +1,103 @@
+# Install and configure Durandal
+
+Run `durandal` from your project directory. Durandal uses this directory as the base for relative paths and [tool permissions](hooks.md). Review any project-level `durandal.toml` before you start. It can override your user settings.
+
+## Install Durandal
+
+Choose one of the following methods.
+
+### Standalone executable
+
+Download the Linux or macOS archive for your architecture from the [latest release](https://github.com/abstract-base-method/durandal/releases/latest). Extract `durandal` to a directory on your `PATH` and run `durandal --help`.
+
+### npm
+
+With Node.js 24+ and npm, install the release tarball:
+
+```sh
+npm install -g https://github.com/abstract-base-method/durandal/releases/latest/download/durandal-npm.tgz
+```
+
+If you configured [GitHub Packages](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-npm-registry) for the `@abstract-base-method` scope, you can instead run `npm install -g @abstract-base-method/durandal`.
+
+### Source
+
+With Node.js 24+ and npm, clone the repository and start a chat:
+
+```sh
+git clone https://github.com/abstract-base-method/durandal.git
+cd durandal
+npm ci
+npm run chat
+```
+
+To use the executable in another project, run `npm run build` and copy `dist/durandal` to a directory on your `PATH`.
+
+### Docker
+
+Mount your project at `/work`. The container runs as UID 1000. Use a named volume to retain provider credentials across runs.
+
+```sh
+docker run --rm -it -v "$PWD:/work" -v durandal-home:/home/durandal ghcr.io/abstract-base-method/durandal:latest
+```
+
+### Nix
+
+With flakes enabled, run `nix run github:abstract-base-method/durandal` on x64 or ARM64 Linux or macOS. From a local clone, run `nix run .`.
+
+For a declarative installation, add Durandal to your flake inputs and include `durandal` in your `outputs` arguments.
+
+```nix
+inputs.durandal.url = "github:abstract-base-method/durandal";
+```
+
+For Home Manager, add this module to your user's `modules` list. In a NixOS configuration with Home Manager, use it in `home-manager.users.<name>`.
+
+```nix
+{
+  imports = [ durandal.homeModules.default ];
+  programs.durandal = {
+    enable = true;
+    settings = {
+      theme = "eldritch";
+      launchLogo = false;
+    };
+  };
+}
+```
+
+Home Manager writes `$XDG_CONFIG_HOME/durandal/durandal.toml` only when `settings` is nonempty. Existing configurations can keep using `durandal.homeManagerModules.default`.
+
+For NixOS, add the package to `environment.systemPackages` in a module where `durandal` is in scope. Each user keeps their own configuration.
+
+```nix
+{ pkgs, ... }:
+{
+  environment.systemPackages = [
+    durandal.packages.${pkgs.stdenv.hostPlatform.system}.default
+  ];
+}
+```
+
+To build against your own package set, add `durandal.overlays.default` to `nixpkgs.overlays`. You can then use `pkgs.durandal` in `environment.systemPackages` or set `programs.durandal.package = pkgs.durandal;` in Home Manager.
+
+## Start a session
+
+1. Run `durandal`. Use `/login` to connect a provider unless you already have Pi credentials.
+2. Enter `/model`, select a model with the arrow keys, and press **Enter**.
+3. Type a prompt and press **Enter**. Review each tool request before you approve it. Press **Esc** to interrupt a reply.
+4. Use `/help` to view shortcuts or `/quit` to exit and print the command to resume the chat.
+
+Run `durandal --list` to list available models or `durandal --session <name>` to open a named session. Keep `.durandal/` out of version control. It contains conversations and tool results in plain text.
+
+## Configure Durandal
+
+Durandal reads settings in the following order. Later settings override earlier ones.
+
+1. `$XDG_CONFIG_HOME/durandal/durandal.toml` (default: `~/.config/durandal/durandal.toml`)
+2. `./durandal.toml`
+3. `DURANDAL_CONFIG`, a file path or an inline JSON object
+4. `DURANDAL_THEME`
+5. Command-line flags
+
+See [durandal.example.toml](../durandal.example.toml) for model defaults, custom themes, and per-tool rules. To change the permission mode for a single launch, run `durandal --permissions ask`.
