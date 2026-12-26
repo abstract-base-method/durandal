@@ -1,0 +1,73 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { Prompt } from "../src/chat/session.ts";
+import {
+  type Command,
+  type CommandContext,
+  commands,
+  dispatchCommand,
+  type Setting,
+} from "../src/commands/index.ts";
+
+function run(text: string, busy: boolean = false): string[] {
+  const events: string[] = [];
+  const context: CommandContext = {
+    busy,
+    actions: {
+      send(prompt: Prompt): void {
+        events.push(`${prompt.kind}:${prompt.text}`);
+      },
+      login(query: string): void {
+        events.push(`login:${query}`);
+      },
+      newSession(): void {
+        events.push("new");
+      },
+      reset(): void {
+        events.push("clear");
+      },
+      quit(): void {
+        events.push("quit");
+      },
+      warn(error: unknown): void {
+        events.push(`warn:${String(error)}`);
+      },
+    },
+    edit(value: string): void {
+      events.push(`edit:${value}`);
+    },
+    settings(kind: Setting, query: string): void {
+      events.push(`${kind}:${query}`);
+    },
+    showAgents(): void {
+      events.push("agents");
+    },
+    showHelp(): void {
+      events.push("help");
+    },
+  };
+  dispatchCommand(context, text);
+  return events;
+}
+
+test("every registered command has a unique name and dispatches without a terminal", (): void => {
+  const names = commands.map((command: Command): string => command.name);
+  assert.equal(new Set(names).size, names.length);
+  for (const { name, acceptsArgument } of commands) {
+    const argument = acceptsArgument ? "  first\nsecond  " : "";
+    assert.deepEqual(run(`/${name}${argument}`), [
+      acceptsArgument ? `${name}:first\nsecond` : name,
+    ]);
+  }
+  assert.deepEqual(run("/goal  "), ["edit:/goal "]);
+});
+
+test("dispatch checks exact names, turn availability and arguments before invoking handlers", (): void => {
+  assert.deepEqual(run("/qui"), ["warn:Unknown command. Use /help for shortcuts."]);
+  assert.deepEqual(run("/new x", true), [
+    "edit:/new x",
+    "warn:That command is unavailable during a turn.",
+  ]);
+  assert.deepEqual(run("/agents x", true), ["warn:/agents takes no arguments."]);
+  assert.deepEqual(run("/agents", true), ["agents"]);
+});

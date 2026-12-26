@@ -1,10 +1,10 @@
 import { ProcessTerminal, type TerminalColors } from "@earendil-works/pi-tui";
 import type { AgentView, Chat } from "../chat/session.ts";
+import type { Setting } from "../commands/index.ts";
 import { bindDialogs } from "./bind-dialogs.ts";
 import { bindInput } from "./bind-input.ts";
 import { playLaunch } from "./launch/play.ts";
 import { login } from "./login.ts";
-import type { Setting } from "./picker.ts";
 import type { Providers } from "./providers.ts";
 import { Screen } from "./screen.ts";
 import type { Palette } from "./theme/palette.ts";

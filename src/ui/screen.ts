@@ -1,10 +1,11 @@
 import { type TuiAltScreen, truncateToWidth, VStack, visibleWidth } from "@earendil-works/pi-tui";
 import type { Chat, Prompt } from "../chat/session.ts";
+import type { Setting } from "../commands/index.ts";
 import { AgentBrowser } from "./agent-browser.ts";
 import { Commands } from "./commands.ts";
 import { Composer } from "./composer.ts";
 import { FileCompletion } from "./file-completion.ts";
-import { Picker, type Setting } from "./picker.ts";
+import { Picker } from "./picker.ts";
 import { statusRows } from "./status.ts";
 import { style } from "./style.ts";
 import { Transcript } from "./transcript.ts";

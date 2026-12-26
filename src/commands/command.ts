@@ -1,0 +1,29 @@
+import type { Prompt } from "../chat/session.ts";
+
+export type Setting = "model" | "effort" | "permissions";
+
+export interface CommandActions {
+  send(prompt: Prompt): void;
+  login(query: string): void;
+  newSession(): void;
+  reset(): void;
+  quit(): void;
+  warn(error: unknown): void;
+}
+
+export interface CommandContext {
+  readonly actions: CommandActions;
+  readonly busy: boolean;
+  edit(text: string): void;
+  settings(kind: Setting, query: string): void;
+  showAgents(): void;
+  showHelp(): void;
+}
+
+export interface Command {
+  readonly name: string;
+  readonly description: string;
+  readonly duringTurn: boolean;
+  readonly acceptsArgument: boolean;
+  execute(context: CommandContext, argument: string): void;
+}
