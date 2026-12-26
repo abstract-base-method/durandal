@@ -192,6 +192,7 @@ test("queued prompts run in order, preserve drafts and stop on failure", {
 test("login selects a new model, completes a reviewed goal and resets the chat", {
   timeout: 8000,
 }, async (t: TestContext): Promise<void> => {
+  t.mock.property(process, "env", { ...process.env, TERM: "xterm-256color" });
   const faux = fauxProvider({
     provider: "durandal-local",
     models: [{ id: "example", reasoning: true }],
@@ -205,6 +206,7 @@ test("login selects a new model, completes a reviewed goal and resets the chat",
     auth: { apiKey: envApiKeyAuth("Durandal Local API key", []) },
   });
   assert.ok(!chat.catalog.includes(name));
+  assert.deepEqual(terminal.titleEvents, []);
   assert.equal(faux.state.callCount, 0);
   submit("/login durandal-local");
   await t.waitFor((): void => assert.match(frame(), /Durandal Local/));
@@ -281,6 +283,19 @@ test("login selects a new model, completes a reviewed goal and resets the chat",
   });
   submit("/quit");
   await running;
+  assert.deepEqual(terminal.titleEvents, [
+    "\x1b[22;0t",
+    "Ready to work",
+    "Local execution",
+    "Durandal",
+    "Clean slate",
+    "Previous task",
+    "Durandal",
+    "New session",
+    "Current task",
+    "",
+    "\x1b[23;0t",
+  ]);
 });
 
 test("intelligent mode shows the decision model, hides it on mode changes and exits on provider failure", {

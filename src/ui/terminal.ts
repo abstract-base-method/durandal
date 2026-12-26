@@ -46,7 +46,7 @@ export async function runChat(
   models: Providers,
   notifications: boolean = true,
 ): Promise<void> {
-  const screen = new Screen(tui, chat.session, chat.permissions.mode);
+  using screen = new Screen(tui, chat.session, chat.permissions.mode);
   screen.composer.shade = tui.panel;
   const exit = Promise.withResolvers<void>();
   function settingFailed(error: unknown): void {

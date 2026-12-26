@@ -90,6 +90,8 @@ To build against your own package set, add `durandal.overlays.default` to `nixpk
 
 The header shows a short title alongside the session name. Durandal asks the selected model for a title when you start or resume a session, after each completed turn, and after `/clear`. These background requests can incur provider charges. The title is temporary and leaves the session name unchanged.
 
+Durandal also sends the title to the terminal using OSC 0. Terminals such as Rex, Ghostty, and iTerm2 can show it in a tab, pane, or window. A manually assigned title or terminal profile can override it. On exit, Durandal clears the session title and restores the previous title where the terminal supports it.
+
 Use `/new` to start a session with a generated name. It keeps your model and reasoning effort, restores the launch permission settings, and drops session grants. The previous chat stays available with `durandal --session <name>`. Durandal saves a session when you send its first prompt.
 
 Use `/clear` to reset the active context while keeping the session name and permissions.

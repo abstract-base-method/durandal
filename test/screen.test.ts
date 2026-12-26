@@ -44,11 +44,15 @@ test("only the transcript scrolls and incoming text preserves a manual scroll po
 });
 
 test("the session title stays on one safe header row alongside the decision model", (t: TestContext): void => {
-  const tui = new TestScreen(new VirtualTerminal());
-  const screen = new Screen(tui, "resume-id");
+  t.mock.property(process, "env", { ...process.env, TERM: "xterm-256color" });
+  const terminal = new VirtualTerminal();
+  const tui = new TestScreen(terminal);
+  using screen = new Screen(tui, "resume-id");
   screen.model = "provider/chat";
   screen.decisionModel = "provider/review";
-  screen.setTitle(`Audit\n\x1b]52;c;SGVsbG8=\x07 files ${"日本語".repeat(30)}`);
+  screen.setTitle(`Audit\n\x1b]52;c;SGVsbG8=\x07 \u202efiles ${"日本語".repeat(30)}`);
+  screen.setTitle(`Audit files ${"日本語".repeat(30)}`);
+  assert.deepEqual(terminal.titleEvents, ["\x1b[22;0t", `Audit files ${"日本語".repeat(30)}`]);
   tui.start();
   t.after((): void => tui.stop({ preserveScreen: true }));
   const rows = tui.frame();
@@ -58,6 +62,20 @@ test("the session title stays on one safe header row alongside the decision mode
   assert.ok(visibleWidth(rows[2] ?? "") <= tui.terminal.columns);
   assert.match(rows[3] ?? "", /^─+$/);
   assert.doesNotMatch(tui.getScreenLines().join(""), /]52;/);
+});
+
+test("a dumb terminal keeps the title in the header only", (t: TestContext): void => {
+  t.mock.property(process, "env", { ...process.env, TERM: "dumb" });
+  const terminal = new VirtualTerminal();
+  const tui = new TestScreen(terminal);
+  tui.start();
+  t.after((): void => tui.stop({ preserveScreen: true }));
+  {
+    using screen = new Screen(tui, "example");
+    screen.setTitle("Session title");
+    assert.match(tui.frame()[1] ?? "", /Session title/);
+  }
+  assert.deepEqual(terminal.titleEvents, []);
 });
 
 test("multiline prompts and Markdown fit narrow and wide terminals", (): void => {

@@ -24,6 +24,7 @@ export class Screen {
   private filePickerVisible = false;
   private session: string;
   private title = "";
+  private savedTerminalTitle = false;
   model: string | undefined;
   decisionModel: string | undefined;
   private decisionSource: string | undefined;
@@ -90,10 +91,31 @@ export class Screen {
   }
 
   setTitle(text: string): void {
-    const title = clean(text).replace(/\s+/gu, " ").trim();
-    if (text && !title) return;
+    const title = clean(text)
+      .replace(/\p{Bidi_Control}/gu, "")
+      .replace(/\s+/gu, " ")
+      .trim();
+    if ((text && !title) || title === this.title) return;
     this.title = title;
     this.tui.requestRender();
+    const { TERM } = process.env;
+    if (TERM === "dumb") return;
+    const { terminal } = this.tui;
+    if (!this.savedTerminalTitle) {
+      // Save both window and icon titles before the first OSC 0 update.
+      terminal.write("\x1b[22;0t");
+      this.savedTerminalTitle = true;
+    }
+    terminal.setTitle(title || "Durandal");
+  }
+
+  [Symbol.dispose](): void {
+    if (!this.savedTerminalTitle) return;
+    this.savedTerminalTitle = false;
+    const { terminal } = this.tui;
+    // Clear the session title even on terminals without a title stack.
+    terminal.setTitle("");
+    terminal.write("\x1b[23;0t");
   }
 
   syncSettings(chat: Chat): void {
