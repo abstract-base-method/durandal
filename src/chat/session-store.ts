@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -5,6 +6,10 @@ import type { Storage } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 
 export const sessionNamePattern = /^[a-zA-Z0-9_-]{1,64}$/;
+
+export function generateSessionName(): string {
+  return randomUUID().slice(0, 12);
+}
 
 // On macOS, Bun needs write access to recreate SQLite's WAL sidecars after the last close.
 const readOnly = !(process.platform === "darwin" && "bun" in process.versions);
@@ -20,6 +25,14 @@ export class SessionStore {
   readonly base: string;
   readonly directory: string;
   readonly path: string;
+
+  static fresh(cwd: string): SessionStore {
+    let store: SessionStore;
+    do {
+      store = new SessionStore(generateSessionName(), cwd);
+    } while (store.exists());
+    return store;
+  }
 
   constructor(name: string, cwd: string) {
     if (!sessionNamePattern.test(name))

@@ -6,7 +6,7 @@ import type { ActiveSession } from "./harness.ts";
 import type { Prompt } from "./session.ts";
 import { setupHint } from "./setup-hint.ts";
 
-type Turn = Prompt | { kind: "resume" };
+type Turn = Prompt | { kind: "resume" } | { kind: "new" };
 
 interface ActiveTurn {
   controller: AbortController;
@@ -40,6 +40,10 @@ export class TurnRunner {
     this.current = active;
     const { selection } = this.conversation;
     try {
+      if (turn.kind === "new") {
+        await this.conversation.newSession();
+        return;
+      }
       if (turn.kind === "resume") {
         await this.conversation.root?.waitForIdle(ctx);
         return;

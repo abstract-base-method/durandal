@@ -18,10 +18,9 @@ interface DisplayOptions {
 
 export async function runTerminal(
   open: (signal: AbortSignal) => Promise<Chat>,
-  session: string,
   models: Providers,
   options: DisplayOptions,
-): Promise<void> {
+): Promise<string | undefined> {
   const tui = new ThemedTui(new ProcessTerminal(), options.theme);
   let chat: Chat | undefined;
   tui.start();
@@ -29,21 +28,17 @@ export async function runTerminal(
     const start = async (signal: AbortSignal): Promise<void> => {
       chat = await open(signal);
     };
-    if ((await playLaunch(tui, start, options.launchLogo)) === "quit" || !chat) return;
-    await runChat(tui, chat, session, models);
+    if ((await playLaunch(tui, start, options.launchLogo)) === "continue" && chat)
+      await runChat(tui, chat, models);
+    return chat?.savedSession;
   } finally {
     tui.stop({ preserveScreen: true });
     await chat?.close();
   }
 }
 
-export async function runChat(
-  tui: ThemedTui,
-  chat: Chat,
-  session: string,
-  models: Providers,
-): Promise<void> {
-  const screen = new Screen(tui, session, chat.permissions.mode);
+export async function runChat(tui: ThemedTui, chat: Chat, models: Providers): Promise<void> {
+  const screen = new Screen(tui, chat.session, chat.permissions.mode);
   screen.composer.shade = tui.panel;
   const exit = Promise.withResolvers<void>();
 
@@ -97,6 +92,7 @@ export async function runChat(
     quit: (): void => exit.resolve(),
     warn: screen.warn,
     abort: turns.abort,
+    newSession: turns.newSession,
     reset: turns.reset,
     send: turns.send,
   });

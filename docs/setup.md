@@ -88,6 +88,10 @@ To build against your own package set, add `durandal.overlays.default` to `nixpk
 3. Type a prompt and press **Enter**. Review each tool request before you approve it. Press **Esc** to interrupt a reply.
 4. Use `/help` to view shortcuts or `/quit` to exit and print the command to resume the chat.
 
+Use `/new` to start a session with a generated name. It keeps your model and reasoning effort, restores the launch permission settings, and drops session grants. The previous chat stays available with `durandal --session <name>`. Durandal saves a session when you send its first prompt.
+
+Use `/clear` to reset the active context while keeping the session name and permissions.
+
 Run `durandal --list` to list available models or `durandal --session <name>` to open a named session. Keep `.durandal/` out of version control. It contains conversations and tool results in plain text.
 
 ## Configure Durandal

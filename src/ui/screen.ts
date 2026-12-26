@@ -21,6 +21,7 @@ export class Screen {
   readonly composer: Composer;
   readonly files: FileCompletion;
   private filePickerVisible = false;
+  private session: string;
   model: string | undefined;
   notice = "";
   help = false;
@@ -37,6 +38,7 @@ export class Screen {
     cwd: string = process.cwd(),
   ) {
     this.tui = tui;
+    this.session = session;
     this.mode = mode;
     this.composer = new Composer(tui);
     this.files = new FileCompletion(cwd, (): void => tui.requestRender());
@@ -45,12 +47,13 @@ export class Screen {
         const mode = this.mode === "allow-all" ? style.warning(this.mode) : dim(this.mode);
         const title = ` ${style.success("›_")} ${style.heading(bold("Durandal"))}  ${dim("·")}  ${mode}  `;
         const effort = this.model ? dim(` · effort ${this.effort}`) : "";
-        const available = Math.max(1, width - visibleWidth(title + effort));
+        const suffix = `${effort}  ${dim(this.session)}`;
+        const available = Math.max(1, width - visibleWidth(title + suffix));
         const model = this.model
           ? accent(truncateToWidth(clean(this.model), available))
           : dim("No model selected");
         return [
-          truncateToWidth(`${title}${model}${effort}  ${dim(session)}`, width),
+          truncateToWidth(`${title}${model}${suffix}`, width),
           style.rule("─".repeat(width)),
           "",
         ];
@@ -76,6 +79,7 @@ export class Screen {
   }
 
   syncSettings(chat: Chat): void {
+    this.session = chat.session;
     this.model = chat.model;
     this.mode = chat.permissions.mode;
     this.effort = chat.effort;

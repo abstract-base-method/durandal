@@ -1,9 +1,9 @@
-import { randomUUID } from "node:crypto";
 import { SessionStore } from "../chat/session-store.ts";
 
 export async function openSession(
-  session: string = randomUUID().slice(0, 12),
+  session?: string,
   cwd: string = process.cwd(),
 ): Promise<{ session: string; storage: SessionStore }> {
-  return { session, storage: new SessionStore(session, cwd) };
+  const storage = session === undefined ? SessionStore.fresh(cwd) : new SessionStore(session, cwd);
+  return { session: storage.name, storage };
 }

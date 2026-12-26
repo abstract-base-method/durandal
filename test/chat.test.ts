@@ -188,6 +188,7 @@ test("interrupting a response returns control to the chat", {
   await partial.promise;
   await assert.rejects(chat.send("too soon"), /turn is already running/);
   await assert.rejects(chat.reset(), /Cannot reset during a turn/);
+  await assert.rejects(chat.newSession(), /turn is already running/);
   await chat.abort();
   await interrupted;
   await chat.send("next");

@@ -11,6 +11,7 @@ export interface Actions {
   choose(kind: Setting, value: string): void;
   send(prompt: Prompt): void;
   login(query: string): void;
+  newSession(): void;
   reset(): void;
   agents: Chat["agents"];
   abort(): void;
@@ -81,6 +82,9 @@ export function submit(screen: Screen, actions: Actions, text: string): void {
       screen.help = true;
       break;
     case "new":
+      actions.newSession();
+      break;
+    case "clear":
       actions.reset();
       break;
   }

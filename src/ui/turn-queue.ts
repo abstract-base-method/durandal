@@ -4,10 +4,11 @@ import type { Chat, Prompt } from "../chat/session.ts";
 import { setupHint } from "../chat/setup-hint.ts";
 import type { Screen } from "./screen.ts";
 
-type Work = Prompt | { kind: "reset" } | { kind: "resume" };
+type Work = Prompt | { kind: "new" } | { kind: "reset" } | { kind: "resume" };
 
 interface TurnQueue {
   send(prompt: Prompt): void;
+  newSession(): void;
   reset(): void;
   abort(): void;
   close(): void;
@@ -38,6 +39,12 @@ export async function createTurnQueue(
 
   async function execute(work: Work): Promise<void> {
     if (work.kind === "resume") return chat.resume();
+    if (work.kind === "new") {
+      const previous = chat.savedSession;
+      await chat.newSession();
+      if (previous) screen.notice = `Resume the previous chat with --session ${previous}`;
+      return;
+    }
     if (work.kind === "reset") return chat.reset();
     transcript.setHistory([...history, { role: "user", text: work.text }]);
     tui.scrollToBottom();
@@ -116,6 +123,9 @@ export async function createTurnQueue(
         pending.push(prompt);
         tui.requestRender();
       } else run(prompt).catch(fail);
+    },
+    newSession(): void {
+      run({ kind: "new" }).catch(fail);
     },
     reset(): void {
       run({ kind: "reset" }).catch(fail);

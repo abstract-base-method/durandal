@@ -20,6 +20,8 @@ export interface AgentView {
 }
 
 export interface Chat {
+  readonly session: string;
+  readonly savedSession: string | undefined;
   agents(selected: string): Promise<AgentView>;
   readonly questions: Questions;
   readonly permissions: Approvals;
@@ -36,6 +38,7 @@ export interface Chat {
   stream(update: (text: string) => void): () => void;
   onToolsChanged(update: () => void): () => void;
   history(): Promise<Line[]>;
+  newSession(): Promise<void>;
   reset(name?: string): Promise<void>;
   send(text: string): Promise<void>;
   resume(): Promise<void>;

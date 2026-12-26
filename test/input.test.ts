@@ -48,8 +48,11 @@ function inputWindow(t: TestContext): InputWindow {
     send({ text, kind }: Prompt): void {
       events.push(kind === "goal" ? `goal ${text}` : text);
     },
-    reset(): void {
+    newSession(): void {
       events.push("new");
+    },
+    reset(): void {
+      events.push("clear");
     },
     login(query: string): void {
       events.push(query);
@@ -84,6 +87,7 @@ test("commands filter models, complete prefixes and dispatch the selected action
   const { terminal, screen, events, catalog, submit, rendered } = inputWindow(t);
   terminal.input("/");
   assert.match(rendered(), /\/new/);
+  assert.match(rendered(), /\/clear/);
   terminal.input("\x1b[B");
   terminal.input("\t");
   assert.equal(screen.composer.editor.getText(), "/model");
@@ -91,6 +95,8 @@ test("commands filter models, complete prefixes and dispatch the selected action
   terminal.input("\x1b");
   submit("/ne");
   assert.equal(events.shift(), "new");
+  submit("/cl");
+  assert.equal(events.shift(), "clear");
   submit("/model");
   assert.match(events.shift() ?? "", /No chat models/);
   catalog.push("one/demo", "two/test", "two/demo", "two/demo-plus");
@@ -200,9 +206,11 @@ test("a busy chat accepts multiline prompts and queues settings but refuses rese
   screen.effort = "low";
   const { editor } = screen.composer;
   screen.turn = { started: Date.now(), reviewing: false, pending: [] };
-  submit("/new");
-  assert.match(events.shift() ?? "", /unavailable during a turn/);
-  assert.equal(editor.getText(), "/new");
+  for (const command of ["/new", "/clear"]) {
+    submit(command);
+    assert.match(events.shift() ?? "", /unavailable during a turn/);
+    assert.equal(editor.getText(), command);
+  }
   editor.setText("");
   terminal.input("a");
   terminal.input("\x1b[13;3u");
@@ -276,7 +284,7 @@ test("command arguments and availability are checked before dispatch", (t: TestC
   screen.turn = { started: Date.now(), reviewing: false, pending: [] };
   screen.composer.editor.setText("/");
   assert.match(rendered(), /\/goal/);
-  assert.doesNotMatch(rendered(), /\/new|\/quit/);
+  assert.doesNotMatch(rendered(), /\/new|\/clear|\/quit/);
   submit("/goal\nfix this\nthen test");
   submit("/permissions\task");
   submit("/quit");
@@ -288,9 +296,11 @@ test("command arguments and availability are checked before dispatch", (t: TestC
   assert.equal(screen.composer.editor.getText(), "/quit");
   screen.turn = undefined;
   submit("/new accidental");
+  submit("/clear accidental");
   submit("/nonexistent");
   assert.deepEqual(events, [
     "/new takes no arguments.",
+    "/clear takes no arguments.",
     "Unknown command. Use /help for shortcuts.",
   ]);
 });

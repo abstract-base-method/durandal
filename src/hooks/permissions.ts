@@ -11,7 +11,7 @@ export class Permissions implements Approvals {
   private readonly base: string;
   private readonly initial: Policy;
   private policy: Policy;
-  private readonly grants = new SessionGrants();
+  private grants = new SessionGrants();
   private readonly pending = new Map<string, Promise<void>>();
   prompt: Approvals["prompt"];
   changed?: () => void;
@@ -28,6 +28,12 @@ export class Permissions implements Approvals {
 
   get modes(): readonly Policy["mode"][] {
     return this.initial.mode === "by-tool" ? permissionModes : blanketModes;
+  }
+
+  resetSession(): void {
+    this.grants = new SessionGrants();
+    this.policy = this.initial;
+    this.changed?.();
   }
 
   setMode(mode: string): void {

@@ -26,4 +26,5 @@ Configuration (later settings override earlier ones)
 /effort  set reasoning (Ctrl+T)     /permissions  change session mode
 /goal <request>  work until reviewed complete
 Ctrl+M  switch model next turn     Ctrl+O  inspect tools
-/new    reset              /help   show shortcuts  /quit    exit`;
+/new    start a new session        /clear  reset the active context
+/help   show shortcuts            /quit   exit`;

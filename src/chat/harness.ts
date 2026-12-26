@@ -29,6 +29,7 @@ export interface Runtime {
   permissions: Approvals;
   questions: Questions;
   timeline: Timeline;
+  resetSession(): void;
   open(storage: Storage): Promise<ActiveSession>;
 }
 
@@ -74,6 +75,11 @@ export async function createRuntime(
     permissions,
     questions,
     timeline,
+    resetSession(): void {
+      agents = undefined;
+      delete timeline.root;
+      permissions.resetSession();
+    },
     async open(storage: Storage): Promise<ActiveSession> {
       const harness = await Harness.open(
         storage,

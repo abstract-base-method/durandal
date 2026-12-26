@@ -51,6 +51,24 @@ test("ask defaults to denial, checks rewritten arguments, and scopes session gra
   assert.match(await another.invoke("write_file", { path, content: "bad" }), /denied/);
 });
 
+test("session grants survive context resets and expire when starting a new session", async (t: TestContext): Promise<void> => {
+  const project = await projectWithNotes(t);
+  const { chat, invoke } = await toolFixture(t, { project });
+  let requests = 0;
+  chat.permissions.prompt = async (): Promise<Approval> => {
+    requests++;
+    return requests === 1 ? "session-tool" : "deny";
+  };
+  const read = (): Promise<string> => invoke("read_file", { path: "first.txt" });
+  assert.equal(await read(), "first\n");
+  await chat.reset();
+  assert.equal(await read(), "first\n");
+  assert.equal(requests, 1);
+  await chat.newSession();
+  assert.match(await read(), /denied/);
+  assert.equal(requests, 2);
+});
+
 test("deny-all and per-tool policies run before execution and grant only the requested scope", async (t: TestContext): Promise<void> => {
   const root = await temporaryProject(t);
   const path = join(root, "notes");

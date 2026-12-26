@@ -29,6 +29,12 @@ const commands = [
   {
     name: "new",
     acceptsArgument: false,
+    description: "Start a new session",
+    duringTurn: false,
+  },
+  {
+    name: "clear",
+    acceptsArgument: false,
     description: "Reset the active context",
     duringTurn: false,
   },

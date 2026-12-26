@@ -19,13 +19,13 @@ launch_container = "deny"
 
 Only `by-tool` reads the `[tools]` table. Use the exact [tool names](tools.md) and one of `ask`, `allow`, `allow-from-base`, or `deny`. Unlisted tools default to `ask`. Blocking `launch_container` does not prevent `exec_container` from running commands in existing containers.
 
-| Mode | Behavior |
-| --- | --- |
-| `ask` (default) | Request approval unless a session grant covers the call. |
+| Mode              | Behavior                                                                                                           |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `ask` (default)   | Request approval unless a session grant covers the call.                                                           |
 | `allow-from-base` | Allow calls with a resolved `path` inside the launch directory. Ask for external paths and calls without a `path`. |
-| `allow-all` | Allow all available tools unless you denied them for the session. |
-| `deny-all` | Disable all tools. |
-| `by-tool` | Apply the rule for each tool independently. |
+| `allow-all`       | Allow all available tools unless you denied them for the session.                                                  |
+| `deny-all`        | Disable all tools.                                                                                                 |
+| `by-tool`         | Apply the rule for each tool independently.                                                                        |
 
 Use `/permissions` to change the current mode. You can switch back to `by-tool` only if the session started in that mode. Durandal refreshes the list of available tools when the mode changes.
 
@@ -34,6 +34,8 @@ Use `/permissions` to change the current mode. You can switch back to `by-tool` 
 The approval dialog shows the requesting agent and the arguments the tool would receive. Choose **allow this time** for a single call or **allow for this session** to reuse the decision. For calls with a `path`, press **Tab** to select the exact path, the launch directory and its contents, or all paths. The launch directory option appears only for local targets.
 
 Grants apply to one tool and all agents in the active session. A grant for `read_file` does not authorize `write_file`. A policy denial or session denial overrides an allowance. Switching to `ask` does not clear existing grants. Press **Esc** to deny one call, or select **deny tool for this session** to disable the tool.
+
+`/clear` keeps the current mode, grants, and denials. `/new` restores the permission mode from launch and discards session grants and denials.
 
 Durandal resolves the top-level `path` and host mount sources before it displays a prompt. It blocks an approval if a resolved path changes while the prompt is open. A container launch requires a tool-level decision even when every mount is local. Review writable mounts separately from file tool permissions.
 
@@ -74,12 +76,12 @@ sequenceDiagram
     end
 ```
 
-| Handler | When it runs |
-| --- | --- |
-| `prePrompt` | Before the harness sends a generation request to the provider. |
-| `preCompletion` | For each partial snapshot and again for the final message, before tool dispatch and persistence. |
-| `preTool` | Before the permission check. If the handler replaces arguments, Durandal evaluates the replacement. |
-| `postTool` | After execution, with the tool call and its result. |
+| Handler         | When it runs                                                                                        |
+| --------------- | --------------------------------------------------------------------------------------------------- |
+| `prePrompt`     | Before the harness sends a generation request to the provider.                                      |
+| `preCompletion` | For each partial snapshot and again for the final message, before tool dispatch and persistence.    |
+| `preTool`       | Before the permission check. If the handler replaces arguments, Durandal evaluates the replacement. |
+| `postTool`      | After execution, with the tool call and its result.                                                 |
 
 The [stream wrapper](../src/hooks/completion-stream.ts) clones partial events so handlers can edit snapshots without modifying the provider's buffer. The final message is separate. To apply a transformation to both displayed and stored text, handle both phases. The event argument is available only during the partial phase.
 

@@ -45,7 +45,7 @@ async function startTerminal(
     await chat.close();
     await runtime.dispose();
   });
-  const running = runChat(tui, chat, "test", runtime);
+  const running = runChat(tui, chat, runtime);
   function frame(): string {
     tui.renderNow();
     return tui.getScreenLines().map(stripTerminalSequences).join("\n");
@@ -162,10 +162,38 @@ test("login selects a new model, completes a reviewed goal and resets the chat",
   await t.waitFor((): void => assert.match(frame(), /Goal complete/));
   assert.equal(faux.state.callCount, 2);
   assert.match(frame(), /Finished/);
-  submit("/new");
+  const original = chat.session;
+  submit("/clear");
   await t.waitFor((): void => assert.doesNotMatch(frame(), /Working|Finished|Run locally/));
+  assert.equal(chat.session, original);
   assert.equal(chat.model, name);
   assert.equal(chat.permissions.mode, "deny-all");
+  faux.appendResponses([
+    fauxAssistantMessage("Before switch"),
+    fauxAssistantMessage("After switch"),
+  ]);
+  submit("first");
+  await t.waitFor((): void => {
+    const view = frame();
+    assert.match(view, /Before switch/);
+    assert.doesNotMatch(view, /Working/);
+  });
+  submit("/new");
+  await t.waitFor((): void => {
+    const view = frame();
+    assert.doesNotMatch(view, /Working|Before switch/);
+    assert.notEqual(chat.session, original);
+    assert.ok(view.includes(chat.session), view);
+  });
+  assert.equal(chat.model, name);
+  assert.equal(chat.effort, "high");
+  assert.equal(chat.permissions.mode, "ask");
+  submit("second");
+  await t.waitFor((): void => {
+    const view = frame();
+    assert.match(view, /After switch/);
+    assert.doesNotMatch(view, /Working/);
+  });
   submit("/quit");
   await running;
 });

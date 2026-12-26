@@ -5,6 +5,7 @@ import type { Models } from "@earendil-works/pi-ai/models";
 import {
   LiveDoc,
   type LiveState,
+  MemoryStorage,
   ROOT_CONVERSATION_ID,
   type Storage,
   type WatchCall,
@@ -18,7 +19,7 @@ import type { Line } from "./line.ts";
 import { ModelSelection } from "./model-selection.ts";
 import type { ChatOptions } from "./options.ts";
 import type { AgentView } from "./session.ts";
-import { SessionStore } from "./session-store.ts";
+import { generateSessionName, SessionStore } from "./session-store.ts";
 
 type WatchedSession = ActiveSession & { live: WatchHandle<Readonly<LiveState>> };
 
@@ -26,14 +27,14 @@ type WatchedSession = ActiveSession & { live: WatchHandle<Readonly<LiveState>> }
 export class ChatConversation {
   readonly runtime: Runtime;
   readonly selection: ModelSelection;
-  readonly store: SessionStore | undefined;
+  private destination: SessionStore | { name: string };
   private session: WatchedSession | undefined;
   stream: ((text: string) => void) | undefined;
 
   private constructor(runtime: Runtime, selection: ModelSelection, store?: SessionStore) {
     this.runtime = runtime;
     this.selection = selection;
-    this.store = store;
+    this.destination = store ?? { name: generateSessionName() };
   }
 
   static async open(
@@ -69,6 +70,22 @@ export class ChatConversation {
     return this.session?.root;
   }
 
+  get name(): string {
+    return this.destination.name;
+  }
+
+  get store(): SessionStore | undefined {
+    return this.destination instanceof SessionStore ? this.destination : undefined;
+  }
+
+  async newSession(): Promise<void> {
+    const { store } = this;
+    const next = store ? SessionStore.fresh(store.base) : { name: generateSessionName() };
+    await this.close();
+    this.runtime.resetSession();
+    this.destination = next;
+  }
+
   private async attach(session: ActiveSession): Promise<void> {
     const { root, harness } = session;
     await root.configure(
@@ -87,8 +104,9 @@ export class ChatConversation {
 
   async activate(): Promise<ActiveSession> {
     if (this.session) return this.session;
-    if (!this.store) throw new Error("Missing session storage.");
-    const session = await this.runtime.open(await this.store.open());
+    const session = await this.runtime.open(
+      this.store ? await this.store.open() : new MemoryStorage(),
+    );
     try {
       await this.attach(session);
       return session;
@@ -126,6 +144,7 @@ export class ChatConversation {
   async close(): Promise<void> {
     const { session } = this;
     if (!session) return;
+    this.session = undefined;
     try {
       await session.live.stop();
     } finally {
