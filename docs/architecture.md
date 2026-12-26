@@ -24,7 +24,7 @@ flowchart TD
 
 ## Follow a turn
 
-1. The [input handler](../src/ui/bind-input.ts) passes the editor contents to [submit](../src/ui/submit.ts). It handles slash commands and sends prompts to the [turn queue](../src/ui/turn-queue.ts).
+1. The [input handler](../src/ui/bind-input.ts) passes the editor contents to [submit](../src/ui/submit.ts). It dispatches [slash commands](commands.md#slash-commands) through the [command registry](../src/commands/index.ts) and sends prompts to the [turn queue](../src/ui/turn-queue.ts).
 2. The queue calls `Chat`. The [turn runner](../src/chat/turn.ts) submits the prompt and handles cancellation and goal reviews.
 3. The [conversation](../src/chat/conversation.ts) streams the reply to the [transcript](../src/ui/transcript.ts). If the model requests a tool, the harness checks permissions after any argument edits. See [Hook execution order](hooks.md#hook-execution-order).
 4. The [timeline](../src/chat/timeline.ts) records tool arguments, status, output, and diagnostics. It mirrors child tool activity to the root conversation. Press **Ctrl+O** to inspect calls or open `/agents` to read a child conversation.

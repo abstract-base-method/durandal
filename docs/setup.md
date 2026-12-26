@@ -86,7 +86,7 @@ To build against your own package set, add `durandal.overlays.default` to `nixpk
 1. Run `durandal`. Use `/login` to connect a provider unless you already have Pi credentials.
 2. Enter `/model`, select a model with the arrow keys, and press **Enter**.
 3. Type a prompt and press **Enter**. Review each tool request before you approve it. Press **Esc** to interrupt a reply.
-4. Use `/help` to view shortcuts or `/quit` to exit and print the command to resume the chat.
+4. Use `/help` to view shortcuts or `/quit` to exit and print the command to resume the chat. See [Commands](commands.md) for all slash commands, shortcuts, and command-line options.
 
 Use `/new` to start a session with a generated name. It keeps your model and reasoning effort, restores the launch permission settings, and drops session grants. The previous chat stays available with `durandal --session <name>`. Durandal saves a session when you send its first prompt.
 
