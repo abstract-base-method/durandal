@@ -1,17 +1,25 @@
 import type { ToolRegistration } from "@earendil-works/pi-durable";
+import type { Schema } from "@earendil-works/pi-schema";
+import { ContainerRuntime } from "./core/container/index.ts";
 import {
   createFileReader,
   localDirectories,
   type OnRead,
   registerTool,
   SequentialFileWriter,
+  type ToolModule,
 } from "./core/index.ts";
 import { createDirectory } from "./create-directory/index.ts";
+import { execContainer } from "./exec-container/index.ts";
+import { extractContainerFiles } from "./extract-container-files/index.ts";
+import { launchContainer } from "./launch-container/index.ts";
+import { listContainers } from "./list-containers/index.ts";
 import { listDirectory } from "./list-directory/index.ts";
 import { type Questions, questionTool } from "./question/index.ts";
 import { readContent } from "./read-content/index.ts";
 import { readFile } from "./read-file/index.ts";
 import { searchDirectory } from "./search-directory/index.ts";
+import { stopContainer } from "./stop-container/index.ts";
 import { subagent, type Transit } from "./subagent/index.ts";
 import { writeContent } from "./write-content/index.ts";
 import { writeFile } from "./write-file/index.ts";
@@ -37,4 +45,44 @@ export function createTools(
     registerTool(questionTool, questions),
     registerTool(subagent, transit),
   ];
+}
+
+interface OptionalTool<Service> {
+  name: string;
+  register(service: Service): ToolRegistration;
+}
+
+function optionalTool<Params extends Schema, Service>(
+  tool: ToolModule<Params, Service>,
+): OptionalTool<Service> {
+  return {
+    name: tool.name,
+    register: (service: Service): ToolRegistration => registerTool(tool, service),
+  };
+}
+
+const containerTools = [
+  optionalTool(listContainers),
+  optionalTool(launchContainer),
+  optionalTool(execContainer),
+  optionalTool(extractContainerFiles),
+  optionalTool(stopContainer),
+];
+
+// Configuration must recognize every tool, including those unavailable on this host.
+export const toolNames: ReadonlySet<string> = new Set(
+  [...createTools(), ...containerTools].map(({ name }: { name: string }): string => name),
+);
+
+export async function discoverTools(
+  enabled: (name: string) => boolean,
+  signal?: AbortSignal,
+): Promise<readonly ToolRegistration[]> {
+  if (!containerTools.some(({ name }: OptionalTool<ContainerRuntime>): boolean => enabled(name)))
+    return [];
+  const runtime = await ContainerRuntime.detect(signal);
+  if (!runtime) return [];
+  return containerTools.map(
+    (tool: OptionalTool<ContainerRuntime>): ToolRegistration => tool.register(runtime),
+  );
 }

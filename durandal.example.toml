@@ -21,6 +21,11 @@ write_file = "allow-from-base"
 search_directory = "allow-from-base"
 write_content = "allow-from-base"
 list_directory = "allow-from-base"
+list_containers = "ask"
+launch_container = "ask"
+exec_container = "allow"
+extract_container_files = "ask"
+stop_container = "ask"
 
 # Each color is optional and inherits from the base (default: eldritch).
 [themes.dusk]

@@ -10,8 +10,13 @@ const wordmark = [
   "####    ###   #   #  #   #  #   #  ####   #   #  #####",
 ];
 
-export function launchFrame(width: number, height: number, progress: number): string[] {
-  const fraction = Math.max(0, Math.min(progress / 0.88, 1));
+export function launchFrame(
+  width: number,
+  height: number,
+  progress: number,
+  ready: boolean = true,
+): string[] {
+  const fraction = Math.max(0, Math.min(progress / 0.88, ready ? 1 : 0.99));
   const full = width >= 58 && height >= 23;
   const title = full ? wordmark : [width >= 19 ? "D U R A N D A L" : "DURANDAL"];
   const available = Math.min(19, height - title.length - 6, Math.floor((width - 2) / 2));
@@ -30,7 +35,7 @@ export function launchFrame(width: number, height: number, progress: number): st
   if (height >= 4 && width >= 16) {
     const steps = Math.min(22, width - 15);
     const filled = Math.floor(fraction * steps);
-    const phase = fraction === 1 ? "READY" : fraction < 0.5 ? "BOOT " : "SYNC ";
+    const phase = !ready ? "TOOLS" : fraction === 1 ? "READY" : fraction < 0.5 ? "BOOT " : "SYNC ";
     const bar = style.success("=".repeat(filled)) + style.rule("-".repeat(steps - filled));
     const percent = String(Math.floor(fraction * 100)).padStart(3, "0");
     rows.push("", `${style.accent(phase)} [${bar}] ${style.dim(`${percent}%`)}`);

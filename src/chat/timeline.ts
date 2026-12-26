@@ -71,13 +71,15 @@ export class Timeline {
     api: HookApi,
     result?: ToolExecutionResult,
   ): Promise<undefined> {
-    const text = result
-      ? contentText(result.output ?? []) ||
-        result.diagnostics
-          ?.map((diagnostic: ToolDiagnostic): string => diagnostic.message)
-          .join("\n") ||
-        ""
-      : "";
+    const output = contentText(result?.output ?? []);
+    const diagnostics = result?.diagnostics
+      ?.map((diagnostic: ToolDiagnostic): string => diagnostic.message)
+      .join("\n");
+    // A command can produce output before failing. Keep its exit status visible too.
+    const text =
+      output && result?.isError && diagnostics
+        ? `${diagnostics}\n${output}`
+        : output || diagnostics || "";
     // The root sees mirrored child calls without the child's assistant entry.
     const live =
       api.conversationId === this.root?.id || call.parent

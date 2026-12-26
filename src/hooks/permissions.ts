@@ -14,6 +14,7 @@ export class Permissions implements Approvals {
   private readonly grants = new SessionGrants();
   private readonly pending = new Map<string, Promise<void>>();
   prompt: Approvals["prompt"];
+  changed?: () => void;
 
   constructor(policy: Policy = { mode: "ask" }, base: string = process.cwd()) {
     this.base = realpathSync(base);
@@ -33,6 +34,11 @@ export class Permissions implements Approvals {
     const selected = this.modes.find((value: Policy["mode"]): boolean => value === mode);
     if (!selected) throw new Error("Choose a mode from /permissions.");
     this.policy = selected === "by-tool" ? this.initial : { mode: selected };
+    this.changed?.();
+  }
+
+  enabled(name: string): boolean {
+    return this.grants.decide(name, { kind: "none" }, policyRule(this.policy, name)) !== "deny";
   }
 
   private async target(path: unknown): Promise<Target> {
@@ -52,6 +58,24 @@ export class Permissions implements Approvals {
     const { path } = args;
     const target = await this.target(path);
     const allowed = { arguments: target.kind === "none" ? args : { ...args, path: target.path } };
+    const paths = target.kind === "none" ? [] : [target.path];
+    // Show the actual host directories at approval time. A launch is still
+    // a tool-level operation, even if every mount is under the project root.
+    const { mounts } = args;
+    if (name === "launch_container" && Array.isArray(mounts)) {
+      for (const mount of mounts) {
+        if (!mount || typeof mount !== "object" || Array.isArray(mount)) return blocked;
+        const { source } = mount;
+        if (typeof source !== "string") return blocked;
+        const absolute = await canonicalPath(resolve(this.base, source));
+        Object.assign(mount, { source: absolute });
+        paths.push(absolute);
+      }
+    }
+    async function pathsChanged(): Promise<boolean> {
+      for (const path of paths) if ((await canonicalPath(path)) !== path) return true;
+      return false;
+    }
 
     // Overlapping agents share grants. Re-evaluate the policy after every prompt.
     for (;;) {
@@ -62,8 +86,7 @@ export class Permissions implements Approvals {
       const prior = this.pending.get(name);
       if (!prior) break;
       await prior;
-      if (target.kind !== "none" && (await canonicalPath(target.path)) !== target.path)
-        return blocked;
+      if (await pathsChanged()) return blocked;
     }
 
     const pending = Promise.withResolvers<void>();
@@ -78,12 +101,14 @@ export class Permissions implements Approvals {
       ctx.abortSignal?.throwIfAborted();
       if (!choice) return blocked;
       // A symlink or the session policy may have changed while awaiting approval.
-      if (choice !== "deny" && choice !== "deny-session" && target.kind !== "none") {
-        if ((await canonicalPath(target.path)) !== target.path) return blocked;
+      if (choice !== "deny" && choice !== "deny-session") {
+        if (await pathsChanged()) return blocked;
         ctx.abortSignal?.throwIfAborted();
       }
       if (choice !== "deny-session" && policyRule(this.policy, name) === "deny") return blocked;
-      return this.grants.approve(name, target, choice) ? allowed : blocked;
+      const approved = this.grants.approve(name, target, choice);
+      if (choice === "deny-session") this.changed?.();
+      return approved ? allowed : blocked;
     } finally {
       this.pending.delete(name);
       pending.resolve();

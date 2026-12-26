@@ -36,7 +36,7 @@ test("SQLite persists separate named chats including tools, skipping no-turn lau
   const history = await chat.history();
   await chat.close();
   assert.equal(history[1]?.role, "tool");
-  assert.match(history[1]?.text ?? "", /denied/);
+  assert.match(history[1]?.text ?? "", /read_file is not available/);
   assert.deepEqual(storage.names(), ["Example"]);
   assert.equal(storage.exists(), true);
   const { storage: lowercase } = await openSession("example", cwd);

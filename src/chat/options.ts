@@ -9,4 +9,6 @@ export interface ChatOptions {
   permissions?: Policy;
   hooks?: ChatHooks;
   tools?: readonly ToolRegistration[];
+  discoverTools?: boolean;
+  signal?: AbortSignal;
 }

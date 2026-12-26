@@ -17,18 +17,23 @@ interface DisplayOptions {
 }
 
 export async function runTerminal(
-  chat: Chat,
+  open: (signal: AbortSignal) => Promise<Chat>,
   session: string,
   models: Providers,
   options: DisplayOptions,
 ): Promise<void> {
   const tui = new ThemedTui(new ProcessTerminal(), options.theme);
+  let chat: Chat | undefined;
   tui.start();
   try {
-    if (options.launchLogo && (await playLaunch(tui)) === "quit") return;
+    const start = async (signal: AbortSignal): Promise<void> => {
+      chat = await open(signal);
+    };
+    if ((await playLaunch(tui, start, options.launchLogo)) === "quit" || !chat) return;
     await runChat(tui, chat, session, models);
   } finally {
     tui.stop({ preserveScreen: true });
+    await chat?.close();
   }
 }
 

@@ -1,7 +1,6 @@
 import type { Models } from "@earendil-works/pi-ai/models";
 import { withClientIdentity } from "@earendil-works/pi-ai/utils/identity";
 import type { HookRegistration, ToolHooks } from "@earendil-works/pi-durable";
-import type { Approvals } from "./approvals.ts";
 import { CompletionStream } from "./completion-stream.ts";
 import { defaults, registerHooks } from "./defaults.ts";
 import type { ChatHooks } from "./handlers.ts";
@@ -12,7 +11,7 @@ export { permissionModes, toolRules } from "./policy.ts";
 
 interface SessionHooks {
   models: Models;
-  permissions: Approvals;
+  permissions: Permissions;
   registrations: HookRegistration[];
 }
 

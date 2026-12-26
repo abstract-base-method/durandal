@@ -18,6 +18,7 @@ import { MemoryStorage } from "@earendil-works/pi-durable";
 import type { Line, ToolLine } from "../src/chat/line.ts";
 import { SessionStore } from "../src/chat/session-store.ts";
 import { openChat } from "../src/chat.ts";
+import { containerFixture } from "./container-fixture.ts";
 import { fauxModels } from "./faux-models.ts";
 import { temporaryProject } from "./temporary-project.ts";
 
@@ -80,6 +81,8 @@ test("provider errors are surfaced without ending the conversation", async (t: T
 });
 
 test("chat streams only visible text and offers the built-in tools", async (t: TestContext): Promise<void> => {
+  const runtime = await containerFixture(t);
+  await runtime.install("docker");
   const { models, faux, name } = setup(60);
   const tools: string[] = [];
   const answer = "A streamed answer with **markdown**.";
@@ -92,7 +95,7 @@ test("chat streams only visible text and offers the built-in tools", async (t: T
       return fauxAssistantMessage([fauxThinking("hidden"), fauxText(answer)]);
     },
   ]);
-  const chat = await openChat(new MemoryStorage(), models, { model: name });
+  const chat = await openChat(new MemoryStorage(), models, { model: name, discoverTools: true });
   t.after((): Promise<void> => chat.close());
   const initial = await chat.history();
   const snapshots: string[] = [];
@@ -103,11 +106,16 @@ test("chat streams only visible text and offers the built-in tools", async (t: T
   unsubscribe();
   assert.deepEqual(tools.sort(), [
     "create_directory",
+    "exec_container",
+    "extract_container_files",
+    "launch_container",
+    "list_containers",
     "list_directory",
     "question",
     "read_content",
     "read_file",
     "search_directory",
+    "stop_container",
     "subagent",
     "write_content",
     "write_file",

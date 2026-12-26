@@ -1,7 +1,6 @@
 import { permissionModes, toolRules } from "@durandal/hooks";
 import type { Policy, Rule } from "@durandal/hooks/policy";
-import { createTools } from "@durandal/tools";
-import type { ToolRegistration } from "@earendil-works/pi-durable";
+import { toolNames } from "@durandal/tools";
 import { compile, oneOf } from "@earendil-works/pi-schema";
 
 export const permissionModeSchema = oneOf(permissionModes);
@@ -9,7 +8,7 @@ export const toolRuleSchema = oneOf(toolRules);
 const modeValidator = compile(permissionModeSchema);
 const ruleValidator = compile(toolRuleSchema);
 
-export const toolNames = new Set(createTools().map((tool: ToolRegistration): string => tool.name));
+export { toolNames };
 
 export function parsePolicy(
   mode: string = "ask",

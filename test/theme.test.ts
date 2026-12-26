@@ -83,14 +83,42 @@ test("launch hands control back to chat on skip and handles quitting", async (t:
   const tui = new ThemedTui(terminal, themes.get("eldritch"));
   tui.start();
   t.after((): void => tui.stop());
-  const splash = playLaunch(tui);
+  const registration = Promise.withResolvers<void>();
+  const splash = playLaunch(tui, (): Promise<void> => registration.promise);
   tui.renderNow();
   assert.match(tui.getScreenLines().map(stripTerminalSequences).join("\n"), /D U R A N D A L/);
+  assert.match(tui.getScreenLines().map(stripTerminalSequences).join("\n"), /TOOLS/);
   terminal.input("\x1b");
+  assert.equal(await Promise.race([splash, Promise.resolve("pending")]), "pending");
+  registration.resolve();
   assert.equal(await splash, "continue");
-  const quit = playLaunch(tui);
+  let aborted = false;
+  const quit = playLaunch(tui, async (signal: AbortSignal): Promise<void> => {
+    await Promise.resolve();
+    aborted = signal.aborted;
+    signal.throwIfAborted();
+  });
   terminal.input("\x03");
   assert.equal(await quit, "quit");
+  assert.equal(aborted, true);
+  let checks = 0;
+  assert.equal(
+    await playLaunch(
+      tui,
+      async (): Promise<void> => {
+        checks++;
+      },
+      false,
+    ),
+    "continue",
+  );
+  assert.equal(checks, 1);
+  await assert.rejects(
+    playLaunch(tui, async (): Promise<void> => {
+      throw new Error("startup failed");
+    }),
+    /startup failed/,
+  );
   const screen = new Screen(tui, "demo");
   tui.renderNow();
   terminal.input("a");

@@ -1,6 +1,6 @@
 import { createHooks } from "@durandal/hooks";
 import type { Approvals } from "@durandal/hooks/approvals";
-import { agentInstructions, createTools, type Transit } from "@durandal/tools";
+import { agentInstructions, createTools, discoverTools, type Transit } from "@durandal/tools";
 import type { Questions } from "@durandal/tools/questions";
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import type { Models } from "@earendil-works/pi-ai/models";
@@ -10,6 +10,7 @@ import {
   defineExtension,
   Harness,
   type Storage,
+  type ToolRegistration,
 } from "@earendil-works/pi-durable";
 import { agentTask } from "./agent-task.ts";
 import { Agents } from "./agents.ts";
@@ -50,17 +51,25 @@ export async function createRuntime(
     if (!agents) throw new Error("No active session.");
     return agents.execute(...args);
   };
-  const tools = options.tools ?? createTools(questions, transit, timeline.onRead);
+  const enabled = (name: string): boolean => permissions.enabled(name);
+  const tools = options.tools ?? [
+    ...createTools(questions, transit, timeline.onRead),
+    ...(options.discoverTools ? await discoverTools(enabled, options.signal) : []),
+  ];
   const registry = createRegistry();
-  registry.install(
-    defineExtension({
-      name: "durandal",
-      tools,
-      tasks: [agentTask],
-      sections: [developer],
-      hooks: registrations,
-    }),
-  );
+  function register(): void {
+    registry.install(
+      defineExtension({
+        name: "durandal",
+        tools: tools.filter((tool: ToolRegistration): boolean => enabled(tool.name)),
+        tasks: [agentTask],
+        sections: [developer],
+        hooks: registrations,
+      }),
+    );
+  }
+  register();
+  permissions.changed = register;
   return {
     permissions,
     questions,

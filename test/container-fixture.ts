@@ -1,0 +1,66 @@
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import type { TestContext } from "node:test";
+import { temporaryProject } from "./temporary-project.ts";
+
+type State = "online" | "offline" | "stalled";
+
+// Use real child processes with an isolated PATH. No test can reach a local daemon.
+export async function containerFixture(t: TestContext): Promise<{
+  install(engine: "docker" | "podman", state?: State): Promise<void>;
+  calls(): Promise<unknown[]>;
+}> {
+  const bin = await temporaryProject(t);
+  const log = join(bin, "calls");
+  await writeFile(log, "");
+  const { PATH } = process.env;
+  Object.assign(process.env, { PATH: bin });
+  t.after((): void => {
+    if (PATH === undefined) Reflect.deleteProperty(process.env, "PATH");
+    else Object.assign(process.env, { PATH });
+  });
+
+  return {
+    async calls(): Promise<unknown[]> {
+      const records = await readFile(log, "utf8");
+      return records
+        .split("\n")
+        .filter(Boolean)
+        .map((line: string): unknown => JSON.parse(line));
+    },
+    async install(engine: "docker" | "podman", state: State = "online"): Promise<void> {
+      await writeFile(
+        join(bin, engine),
+        `#!${process.execPath}
+import { appendFileSync, writeFileSync } from "node:fs";
+import { setTimeout } from "node:timers/promises";
+const args = process.argv.slice(2);
+appendFileSync(${JSON.stringify(log)}, JSON.stringify(["${engine}", ...args]) + "\\n");
+switch (args[0]) {
+  case "info":
+    console.log("private runtime details");
+    if (${state === "stalled"}) await setTimeout(10000);
+    if (${state === "offline"}) {
+      console.error("${engine} daemon unavailable");
+      process.exitCode = 1;
+    }
+    break;
+  case "ps": console.log("abc123  sandbox  alpine  Up"); break;
+  case "run": console.log("abc123"); break;
+  case "cp": writeFileSync(args.at(-1), Buffer.from([0, 12, 255])); break;
+  case "stop": console.log(args.at(-1)); break;
+  case "exec":
+    console.log("stdout text");
+    console.error("stderr text");
+    if (args.at(-1) === "fail") process.exitCode = 27;
+    if (args.at(-1) === "large") console.log("x".repeat(200000));
+    if (args.at(-1) === "wait") await setTimeout(10000);
+    break;
+  default: process.exitCode = 2;
+}
+`,
+        { mode: 0o755 },
+      );
+    },
+  };
+}

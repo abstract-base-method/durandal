@@ -132,6 +132,9 @@ or set `programs.durandal.package = pkgs.durandal;` in Home Manager.
 Each built-in tool has its own directory under [src/tools](src/tools). Its entry point
 implements [`ToolModule`](src/tools/core/tool.ts) and declares the service it needs.
 The [registry](src/tools/index.ts) supplies that service when it creates the session's tools.
+The terminal enables `discoverTools` when opening a chat. Embedded callers can omit
+it to avoid probing external programs. Changes to `/permissions` refresh which
+available tools the model can call.
 
 Each conversation runs tool calls in order. The `subagent` tool's `spawn` action waits
 for one child to finish. To run children concurrently, use `launch` for each task,

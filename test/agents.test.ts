@@ -286,14 +286,23 @@ test("one session denial handles overlapping requests across agents", {
   deny.resolve("deny-session");
   await pending;
   assert.equal(prompts, 1);
-  assert.equal(reads, 3);
+  // The two in-flight requests were denied. The later call no longer reaches preTool.
+  assert.equal(reads, 2);
   const history = await chat.history();
   assert.equal(
     history.filter(
       (line: (typeof history)[number]): boolean =>
         line.role === "tool" && line.status === "error" && line.text.includes("denied"),
     ).length,
-    3,
+    2,
+  );
+  assert.ok(
+    history.some(
+      (line: (typeof history)[number]): boolean =>
+        line.role === "tool" &&
+        line.status === "error" &&
+        line.text.includes("read_file is not available"),
+    ),
   );
 });
 

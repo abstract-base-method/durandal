@@ -55,7 +55,10 @@ test("deny-all and per-tool policies run before execution and grant only the req
   const root = await temporaryProject(t);
   const path = join(root, "notes");
   const denied = await toolFixture(t, { permissions: parsePolicy("deny-all") });
-  assert.match(await denied.invoke("write_file", { path, content: "bad" }), /denied/);
+  assert.match(
+    await denied.invoke("write_file", { path, content: "bad" }),
+    /write_file is not available/,
+  );
   const { chat, invoke } = await toolFixture(t, {
     permissions: parsePolicy("by-tool", ["read_file=allow", "write_content=deny"]),
   });
@@ -68,7 +71,7 @@ test("deny-all and per-tool policies run before execution and grant only the req
   await invoke("write_file", { path: join(root, "other"), content: "two" });
   assert.match(
     await invoke("write_content", { path, startLine: 1, endLine: 1, content: "bad" }),
-    /denied/,
+    /write_content is not available/,
   );
   assert.equal(await invoke("read_file", { path }), "one");
   assert.equal(requests, 1);
@@ -120,8 +123,8 @@ test("base and individual path grants accumulate without allowing unrelated path
   assert.equal(await invoke("read_file", { path: "second.txt" }), "second\n");
   assert.match(await invoke("read_file", { path: other }), /denied/);
   assert.equal(choices.length, 0);
-  assert.match(await invoke("read_file", { path: allowed }), /denied/);
-  assert.match(await invoke("read_file", { path: "first.txt" }), /denied/);
+  assert.match(await invoke("read_file", { path: allowed }), /read_file is not available/);
+  assert.match(await invoke("read_file", { path: "first.txt" }), /read_file is not available/);
 });
 
 test("allow-from-base scopes paths after edits and resolves missing descendants and symlinks", async (t: TestContext): Promise<void> => {
