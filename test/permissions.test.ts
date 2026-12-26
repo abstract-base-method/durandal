@@ -1,0 +1,193 @@
+import assert from "node:assert/strict";
+import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { type TestContext, test } from "node:test";
+import type { Approval } from "@durandal/hooks/decision";
+import type { Policy } from "@durandal/hooks/policy";
+import type { ToolHookCall } from "@earendil-works/pi-durable";
+import { parsePolicy } from "../src/cli/parse-policy.ts";
+import { temporaryProject } from "./temporary-project.ts";
+import { toolFixture } from "./tool-fixture.ts";
+
+async function projectWithNotes(t: TestContext): Promise<string> {
+  const project = await temporaryProject(t);
+  await writeFile(join(project, "first.txt"), "first\n");
+  await writeFile(join(project, "second.txt"), "second\n");
+  return project;
+}
+
+test("ask defaults to denial, checks rewritten arguments, and scopes session grants by tool and real path", async (t: TestContext): Promise<void> => {
+  const root = await temporaryProject(t);
+  const path = join(root, "allowed");
+  const other = join(root, "other");
+  const { chat, invoke } = await toolFixture(t, {
+    hooks: {
+      preTool(call: ToolHookCall): { arguments: { path: string; content: string } } | undefined {
+        const { path: target } = call.arguments;
+        if (target === "rewrite") return { arguments: { path: other, content: "second" } };
+        return undefined;
+      },
+    },
+  });
+  assert.match(await invoke("write_file", { path, content: "bad" }), /denied/);
+  await assert.rejects(readFile(path), { code: "ENOENT" });
+  const prompts: string[] = [];
+  chat.permissions.prompt = async (call: ToolHookCall): Promise<Approval> => {
+    const { path: target } = call.arguments;
+    prompts.push(String(target));
+    if (prompts.length === 1) return "once";
+    if (prompts.length === 2) return "session-path";
+    return "deny";
+  };
+  await invoke("write_file", { path, content: "first" });
+  await invoke("write_file", { path, content: "second" });
+  await invoke("write_file", { path, content: "third" });
+  assert.equal(await readFile(path, "utf8"), "third");
+  await invoke("write_file", { path: "rewrite", content: "bad" });
+  await assert.rejects(readFile(other), { code: "ENOENT" });
+  assert.match(await invoke("read_file", { path }), /denied/);
+  assert.deepEqual(prompts, [path, path, other, path]);
+  const another = await toolFixture(t);
+  assert.match(await another.invoke("write_file", { path, content: "bad" }), /denied/);
+});
+
+test("deny-all and per-tool policies run before execution and grant only the requested scope", async (t: TestContext): Promise<void> => {
+  const root = await temporaryProject(t);
+  const path = join(root, "notes");
+  const denied = await toolFixture(t, { permissions: parsePolicy("deny-all") });
+  assert.match(await denied.invoke("write_file", { path, content: "bad" }), /denied/);
+  const { chat, invoke } = await toolFixture(t, {
+    permissions: parsePolicy("by-tool", ["read_file=allow", "write_content=deny"]),
+  });
+  let requests = 0;
+  chat.permissions.prompt = async (): Promise<Approval> => {
+    requests++;
+    return "session-tool";
+  };
+  await invoke("write_file", { path, content: "one" });
+  await invoke("write_file", { path: join(root, "other"), content: "two" });
+  assert.match(
+    await invoke("write_content", { path, startLine: 1, endLine: 1, content: "bad" }),
+    /denied/,
+  );
+  assert.equal(await invoke("read_file", { path }), "one");
+  assert.equal(requests, 1);
+  assert.throws((): Policy => parsePolicy("by-tool", ["typo=allow"]));
+  assert.throws((): Policy => parsePolicy("allow-all", ["read_file=deny"]));
+});
+
+test("a path changed into a symlink while awaiting approval is denied", async (t: TestContext): Promise<void> => {
+  const root = await temporaryProject(t);
+  const path = join(root, "requested");
+  const other = join(root, "other");
+  await writeFile(other, "unchanged");
+  const { chat, invoke } = await toolFixture(t);
+  chat.permissions.prompt = async (): Promise<Approval> => {
+    await symlink(other, path);
+    return "session-path";
+  };
+  assert.match(await invoke("write_file", { path, content: "changed" }), /denied/);
+  assert.equal(await readFile(other, "utf8"), "unchanged");
+});
+
+test("a denial during approval prevents execution and leaves no grant behind", async (t: TestContext): Promise<void> => {
+  const path = join(await temporaryProject(t), "notes");
+  const { chat, invoke } = await toolFixture(t);
+  let prompts = 0;
+  chat.permissions.prompt = async (): Promise<Approval> => {
+    prompts++;
+    chat.permissions.setMode("deny-all");
+    return "session-tool";
+  };
+  assert.match(await invoke("write_file", { path, content: "first" }), /denied/);
+  chat.permissions.setMode("ask");
+  assert.match(await invoke("write_file", { path, content: "second" }), /denied/);
+  assert.equal(prompts, 2);
+  await assert.rejects(readFile(path), { code: "ENOENT" });
+});
+
+test("base and individual path grants accumulate without allowing unrelated paths", async (t: TestContext): Promise<void> => {
+  const outside = await temporaryProject(t);
+  const allowed = join(outside, "allowed");
+  const other = join(outside, "other");
+  await writeFile(allowed, "outside");
+  const { chat, invoke } = await toolFixture(t, { project: await projectWithNotes(t) });
+  const choices: Approval[] = ["session-path", "allow-from-base", "deny-session"];
+  chat.permissions.prompt = async (): Promise<Approval> => choices.shift() ?? "deny";
+  assert.equal(await invoke("read_file", { path: allowed }), "outside");
+  assert.equal(await invoke("read_file", { path: "first.txt" }), "first\n");
+  assert.equal(await invoke("read_file", { path: allowed }), "outside");
+  assert.equal(await invoke("read_file", { path: "second.txt" }), "second\n");
+  assert.match(await invoke("read_file", { path: other }), /denied/);
+  assert.equal(choices.length, 0);
+  assert.match(await invoke("read_file", { path: allowed }), /denied/);
+  assert.match(await invoke("read_file", { path: "first.txt" }), /denied/);
+});
+
+test("allow-from-base scopes paths after edits and resolves missing descendants and symlinks", async (t: TestContext): Promise<void> => {
+  const root = await temporaryProject(t);
+  const base = join(root, "project");
+  const sibling = join(root, "project-old");
+  await mkdir(base);
+  await mkdir(sibling);
+  await symlink(sibling, join(base, "outside"));
+  await writeFile(join(sibling, "secret"), "outside");
+  const { chat, invoke } = await toolFixture(t, {
+    project: base,
+    permissions: parsePolicy("allow-from-base"),
+    hooks: {
+      preTool(call: ToolHookCall): { arguments: { path: string } } | undefined {
+        const { path } = call.arguments;
+        if (path === "rewrite") return { arguments: { path: join(sibling, "secret") } };
+        return undefined;
+      },
+    },
+  });
+  const prompts: string[] = [];
+  chat.permissions.prompt = async (call: ToolHookCall): Promise<Approval> => {
+    prompts.push(call.name);
+    return "deny";
+  };
+  await invoke("create_directory", { path: "one/two", recursive: true });
+  await invoke("write_file", { path: "one/two/note", content: "inside" });
+  assert.equal(await invoke("read_file", { path: join(base, "one", "two", "note") }), "inside");
+  assert.match(await invoke("list_directory", { path: "." }), /one/);
+  assert.deepEqual(prompts, []);
+  for (const path of ["../project-old/secret", "outside/secret", "rewrite"]) {
+    assert.match(await invoke("read_file", { path }), /Permission denied/);
+  }
+  assert.match(
+    await invoke("create_directory", { path: "outside/missing/new", recursive: true }),
+    /Permission denied/,
+  );
+  assert.match(await invoke("subagent", { action: "list" }), /Permission denied/);
+  assert.deepEqual(prompts, [
+    "read_file",
+    "read_file",
+    "read_file",
+    "create_directory",
+    "subagent",
+  ]);
+});
+
+test("allow-from-base is also available per tool and as a session grant", async (t: TestContext): Promise<void> => {
+  const root = await temporaryProject(t);
+  const { chat, invoke } = await toolFixture(t, {
+    project: await projectWithNotes(t),
+    permissions: parsePolicy("by-tool", ["read_file=allow-from-base"]),
+  });
+  const prompts: string[] = [];
+  chat.permissions.prompt = async (call: ToolHookCall): Promise<Approval> => {
+    prompts.push(call.name);
+    return "allow-from-base";
+  };
+  assert.equal(await invoke("read_file", { path: "first.txt" }), "first\n");
+  const args = { startLine: 1, endLine: 1 };
+  assert.equal(await invoke("read_content", { ...args, path: "first.txt" }), "first\n");
+  assert.equal(await invoke("read_content", { ...args, path: "second.txt" }), "second\n");
+  assert.match(
+    await invoke("read_content", { ...args, path: join(root, "outside") }),
+    /Permission denied/,
+  );
+  assert.deepEqual(prompts, ["read_content", "read_content"]);
+});

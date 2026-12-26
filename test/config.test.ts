@@ -1,0 +1,234 @@
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type TestContext, test } from "node:test";
+import { type Options, parseOptions } from "../src/cli/parse-options.ts";
+import { themes } from "../src/ui/theme/themes.ts";
+
+interface Fixture {
+  home: string;
+  cwd: string;
+  options(env?: NodeJS.ProcessEnv, args?: string[]): Options;
+  user(text: string, root?: string): void;
+  local(text: string): void;
+}
+
+function fixture(t: TestContext): Fixture {
+  const home = mkdtempSync(join(tmpdir(), "durandal-config-"));
+  t.after((): void => rmSync(home, { recursive: true, force: true }));
+  const cwd = join(home, "project");
+  mkdirSync(cwd);
+  return {
+    home,
+    cwd,
+    options: (env: NodeJS.ProcessEnv = {}, args: string[] = []): Options =>
+      parseOptions(args, { HOME: home, ...env }, cwd),
+    user(text: string, root: string = join(home, ".config")): void {
+      const directory = join(root, "durandal");
+      mkdirSync(directory, { recursive: true });
+      writeFileSync(join(directory, "durandal.toml"), text);
+    },
+    local: (text: string): void => writeFileSync(join(cwd, "durandal.toml"), text),
+  };
+}
+
+test("defaults, DURANDAL_THEME and CLI overrides work without config files", (t: TestContext): void => {
+  const { options } = fixture(t);
+  const defaults = options();
+  assert.equal(defaults.theme?.background, "#212337");
+  assert.equal(defaults.launchLogo, true);
+  assert.deepEqual(defaults.permissions, { mode: "ask" });
+  const env = { DURANDAL_THEME: "tokyonight-day" };
+  assert.equal(options(env).theme?.background, "#e1e2e7");
+  const system = options(env, ["--theme", "system", "--no-launch-logo"]);
+  assert.equal(system.theme, undefined);
+  assert.equal(system.launchLogo, false);
+  assert.equal(options(env, ["--theme", "tokyonight"]).theme, themes.get("tokyonight-moon"));
+  assert.throws((): Options => options(env, ["--theme", "no-such-theme"]), /Unknown theme/);
+});
+
+test("absolute XDG config replaces ~/.config and only the startup directory is searched", (t: TestContext): void => {
+  const { home, options, user } = fixture(t);
+  user('theme = "system"');
+  const root = join(home, "xdg");
+  user('theme = "tokyonight"', root);
+  writeFileSync(join(home, "durandal.toml"), 'theme = "tokyonight-day"');
+  assert.equal(options().theme, undefined);
+  assert.equal(options({ XDG_CONFIG_HOME: "relative" }).theme, undefined);
+  assert.equal(options({ XDG_CONFIG_HOME: root }).theme, themes.get("tokyonight"));
+});
+
+test("user, project, inline JSON, theme environment and CLI merge settings per tool", (t: TestContext): void => {
+  const { options, user, local } = fixture(t);
+  user(`model = "p/user"
+session = "notes"
+theme = "system"
+permissions = "by-tool"
+[tools]
+question = "allow"
+read_file = "deny"
+write_file = "ask"`);
+  local(`model = "p/project/chat"
+launchLogo = false
+[tools]
+read_file = "ask"
+write_file = "deny"`);
+  assert.equal(options().defaultModel, "p/project/chat");
+  const env = {
+    DURANDAL_CONFIG: '  {"model":"p/env","theme":"tokyonight","tools":{"read_file":"allow"}}',
+  };
+  const merged = options(env);
+  assert.equal(merged.defaultModel, "p/env");
+  assert.equal(merged.session, "notes");
+  assert.equal(merged.launchLogo, false);
+  assert.equal(merged.theme, themes.get("tokyonight"));
+  assert.deepEqual(merged.permissions, {
+    mode: "by-tool",
+    rules: new Map([
+      ["question", "allow"],
+      ["read_file", "allow"],
+      ["write_file", "deny"],
+    ]),
+  });
+  const cli = options({ ...env, DURANDAL_THEME: "system" }, [
+    "-m",
+    "p/cli",
+    "-s",
+    "new",
+    "--launch-logo",
+    "--tool",
+    "read_file=deny",
+  ]);
+  assert.equal(cli.model, "p/cli");
+  assert.equal(cli.session, "new");
+  assert.equal(cli.launchLogo, true);
+  assert.equal(cli.theme, undefined);
+  assert.equal(cli.permissions.mode, "by-tool");
+  assert.equal(cli.permissions.rules.get("read_file"), "deny");
+  assert.equal(cli.permissions.rules.get("question"), "allow");
+  assert.deepEqual(options(env, ["--permissions", "ask"]).permissions, { mode: "ask" });
+  assert.throws(
+    (): Options => options(env, ["--tool", "question=ask", "--tool", "question=deny"]),
+    /Duplicate/,
+  );
+});
+
+test("DURANDAL_CONFIG accepts relative TOML and absolute JSON paths", (t: TestContext): void => {
+  const { cwd, local, options } = fixture(t);
+  local('session = "local"\nlaunchLogo = false');
+  writeFileSync(join(cwd, "custom.toml"), "launchLogo = true");
+  const toml = options({ DURANDAL_CONFIG: "custom.toml" });
+  assert.equal(toml.session, "local");
+  assert.equal(toml.launchLogo, true);
+  const json = join(cwd, "custom.json");
+  writeFileSync(json, '{"session":"override"}');
+  assert.equal(options({ DURANDAL_CONFIG: json }).session, "override");
+});
+
+test("custom palettes merge per color and can be selected like built-ins", (t: TestContext): void => {
+  const { options, user, local } = fixture(t);
+  user(`theme = "dusk"
+[themes.dusk]
+base = "tokyonight-night"
+background = "#111222"
+panel = "#112233"
+[themes.frost]
+cyan = "#ABCDEF"`);
+  local(`[themes.dusk]
+panel = "#222333"
+red = "#ff9988"`);
+  const env = { DURANDAL_CONFIG: '{"themes":{"dusk":{"red":"#ff6677"}}}' };
+  assert.deepEqual(options(env).theme, {
+    ...themes.get("tokyonight-night"),
+    background: "#111222",
+    panel: "#222333",
+    red: "#ff6677",
+  });
+  const frost = { ...themes.get("eldritch"), cyan: "#ABCDEF" };
+  assert.deepEqual(options({ DURANDAL_THEME: "frost" }).theme, frost);
+  assert.deepEqual(options(env, ["--theme", "frost"]).theme, frost);
+  assert.equal(options(env, ["--theme", "system"]).theme, undefined);
+  assert.equal(themes.get("tokyonight-night")?.background, "#1a1b26");
+});
+
+test("changing permission modes clears inherited grants", (t: TestContext): void => {
+  const { options, user, local } = fixture(t);
+  user('permissions = "by-tool"\ntools.read_file = "allow"');
+  local('permissions = "deny-all"');
+  assert.deepEqual(options().permissions, { mode: "deny-all" });
+  assert.deepEqual(options({ DURANDAL_CONFIG: '{"permissions":"by-tool"}' }).permissions, {
+    mode: "by-tool",
+    rules: new Map(),
+  });
+});
+
+test("config errors identify the source and --help remains accessible", (t: TestContext): void => {
+  const { options, local } = fixture(t);
+  assert.throws(
+    (): Options => options({ DURANDAL_CONFIG: "missing.toml" }),
+    /missing.toml.*ENOENT/,
+  );
+  assert.throws((): Options => options({ DURANDAL_CONFIG: "{broken" }), /DURANDAL_CONFIG/);
+  for (const value of [
+    { theme: "unknown" },
+    { themes: { dusk: { base: "system" } } },
+    { themes: { dusk: { cyan: "blue" } } },
+    { themes: { dusk: { typo: "#123456" } } },
+    { themes: { eldritch: {} } },
+    { launchLogo: "false" },
+    { session: "../bad" },
+    { model: "bad" },
+    { permissions: "invalid" },
+    { permissions: "by-tool", tools: { bad: "allow" } },
+    { permissions: "by-tool", tools: { read_file: "always" } },
+    { tools: { read_file: "allow" } },
+    { typo: true },
+  ]) {
+    assert.throws(
+      (): Options => options({ DURANDAL_CONFIG: JSON.stringify(value) }),
+      /DURANDAL_CONFIG/,
+    );
+  }
+  local("theme = ");
+  assert.throws((): Options => options(), /durandal.toml/);
+  assert.equal(options({ DURANDAL_THEME: "dusk" }, ["--help"]).help, true);
+});
+
+test("the example config is usable as-is", (t: TestContext): void => {
+  const { options } = fixture(t);
+  const env = { DURANDAL_CONFIG: join(import.meta.dirname, "../durandal.example.toml") };
+  const example = options(env);
+  assert.equal(example.permissions.mode, "by-tool");
+  assert.equal(example.permissions.rules.get("question"), "allow");
+  assert.equal(example.theme, themes.get("eldritch"));
+  assert.equal(options(env, ["--theme", "dusk"]).theme?.cyan, "#89dceb");
+});
+
+test("completion concurrency defaults to ten, accepts config and CLI overrides, and rejects invalid limits", (t: TestContext): void => {
+  const { options, local } = fixture(t);
+  assert.equal(options().maxConcurrentCompletions, 10);
+  local("maxConcurrentCompletions = 3");
+  assert.equal(options().maxConcurrentCompletions, 3);
+  assert.equal(options({}, ["--max-concurrent-completions", "5"]).maxConcurrentCompletions, 5);
+  assert.throws(
+    (): Options => options({}, ["--max-concurrent-completions", "0"]),
+    /positive integer/,
+  );
+  local("maxConcurrentCompletions = 1.5");
+  assert.throws((): Options => options(), /maxConcurrentCompletions/);
+});
+
+test("allow-from-base parses in configuration, CLI and per-tool rules", (t: TestContext): void => {
+  const { options, local } = fixture(t);
+  local('permissions = "allow-from-base"');
+  assert.deepEqual(options().permissions, { mode: "allow-from-base" });
+  local('permissions = "by-tool"\ntools.read_file = "allow-from-base"');
+  assert.deepEqual(options().permissions, {
+    mode: "by-tool",
+    rules: new Map([["read_file", "allow-from-base"]]),
+  });
+  assert.deepEqual(options({}, ["--permissions", "allow-from-base"]).permissions, {
+    mode: "allow-from-base",
+  });
+});

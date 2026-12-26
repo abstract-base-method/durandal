@@ -1,0 +1,26 @@
+{
+  "name": "@durandal/tools",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./index.ts",
+      "development": "./index.ts",
+      "default": "./dist/index.js"
+    },
+    "./question": {
+      "types": "./questions/question.ts"
+    },
+    "./answer": {
+      "types": "./questions/answer.ts"
+    },
+    "./questions": {
+      "types": "./questions/questions.ts"
+    }
+  },
+  "dependencies": {
+    "@earendil-works/pi-durable": "1.11.0",
+    "@earendil-works/pi-schema": "1.11.0"
+  }
+}

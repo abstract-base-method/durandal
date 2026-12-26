@@ -1,0 +1,41 @@
+import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import type { ToolLine } from "../chat/line.ts";
+import { style } from "./style.ts";
+
+function decode(text: string): unknown {
+  try {
+    const value: unknown = JSON.parse(text);
+    return value;
+  } catch {
+    return text;
+  }
+}
+
+function preview(text: string, width: number): string {
+  return truncateToWidth(style.clean(text).replace(/\s+/g, " "), Math.max(1, width), "…");
+}
+
+export function toolRows(line: ToolLine, width: number, expanded: boolean): string[] {
+  const { agent, name, args, text, status, order } = line;
+  const heading = ` ${expanded ? "▾" : "▸"} #${order} ${agent} · ${name} ${status}`;
+  if (!expanded) {
+    const available = width - visibleWidth(heading) - 4;
+    const inputs = preview(JSON.stringify(args), Math.floor(available / 2));
+    const output = preview(
+      text || (status === "running" ? "…" : "∅"),
+      available - visibleWidth(inputs),
+    );
+    return [style.dim(truncateToWidth(style.clean(`${heading} ${inputs} → ${output}`), width))];
+  }
+  const json = JSON.stringify(
+    { arguments: args, result: status === "running" ? null : decode(text) },
+    null,
+    2,
+  );
+  return [
+    style.dim(truncateToWidth(style.clean(heading), width)),
+    ...wrapTextWithAnsi(style.clean(json), Math.max(1, width - 3)).map((row: string): string =>
+      style.dim(`   ${row}`),
+    ),
+  ];
+}

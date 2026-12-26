@@ -1,0 +1,29 @@
+import { permissionModes, toolRules } from "@durandal/hooks";
+import { themes } from "../ui/theme/themes.ts";
+import { command } from "./command.ts";
+
+export const help = `Durandal
+
+${command} [--model provider/id] [--session name]
+${command} --list
+
+Configuration (later settings override earlier ones)
+  $XDG_CONFIG_HOME/durandal/durandal.toml (defaults to ~/.config/durandal/durandal.toml)
+  ./durandal.toml
+  DURANDAL_CONFIG (file path or inline JSON object)
+  DURANDAL_THEME, then command-line flags
+
+--theme <name>      ${[...themes.keys()].join(", ")}
+                    or a custom name from [themes.<name>]
+--[no-]launch-logo  show or skip the two-second launch animation
+
+--max-concurrent-completions <count>  simultaneous model calls (default 10)
+--permissions ${permissionModes.join(" | ")}
+  allow-from-base approves paths within the launch directory and asks otherwise
+--tool name=${toolRules.join("|")}  (repeat for by-tool, defaults to ask)
+
+/login  set up provider    /model  select model    /agents  browse agent chats
+/effort  set reasoning (Ctrl+T)     /permissions  change session mode
+/goal <request>  work until reviewed complete
+Ctrl+M  switch model next turn     Ctrl+O  inspect tools
+/new    reset              /help   show shortcuts  /quit    exit`;

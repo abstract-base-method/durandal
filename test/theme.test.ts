@@ -1,0 +1,99 @@
+import assert from "node:assert/strict";
+import { type TestContext, test } from "node:test";
+import {
+  backgroundAnsi,
+  foregroundAnsi,
+  getTerminalColorMode,
+  parseColor,
+  stripTerminalSequences,
+  visibleWidth,
+} from "@earendil-works/pi-tui";
+import { launchFrame } from "../src/ui/launch/frame.ts";
+import { playLaunch } from "../src/ui/launch/play.ts";
+import { Screen } from "../src/ui/screen.ts";
+import { ThemedTui } from "../src/ui/theme/themed-tui.ts";
+import { themes } from "../src/ui/theme/themes.ts";
+import { VirtualTerminal } from "./virtual-terminal.ts";
+
+test("palette covers the viewport, restores foreground and leaves system colors alone", (t: TestContext): void => {
+  const env = process.env;
+  t.after((): void => {
+    process.env = env;
+  });
+  process.env = { ...env, NO_COLOR: "" };
+  for (const [name, palette] of themes) {
+    const terminal = new VirtualTerminal();
+    const tui = new ThemedTui(terminal, palette);
+    tui.setLayoutRoot({
+      render: (): string[] => ["\x1b[36mtest\x1b[39m tail"],
+      invalidate(): void {},
+    });
+    tui.start();
+    try {
+      tui.renderNow();
+      const lines = tui.getScreenLines();
+      const first = lines[0] ?? "";
+      assert.match(stripTerminalSequences(first), /test tail/);
+      if (palette) {
+        const mode = getTerminalColorMode();
+        const bg = backgroundAnsi(parseColor(palette.background), mode);
+        const fg = foregroundAnsi(parseColor(palette.foreground), mode);
+        const cyan = foregroundAnsi(parseColor(palette.cyan), mode);
+        assert.ok(first.includes(`${cyan}test${fg} tail`), name);
+        assert.ok(
+          lines.every(
+            (line: string): boolean => line.includes(bg) && visibleWidth(line) === terminal.columns,
+          ),
+          name,
+        );
+      } else {
+        assert.ok(first.includes("\x1b[36mtest"));
+        assert.ok(!first.includes("\x1b[48;"));
+      }
+    } finally {
+      tui.stop();
+    }
+  }
+});
+
+test("launch art animates within the viewport from tiny to large terminals", (): void => {
+  for (const [width, height] of [
+    [6, 2],
+    [25, 8],
+    [52, 18],
+    [80, 24],
+    [150, 50],
+  ] as const) {
+    for (const progress of [0, 0.42, 1]) {
+      const lines = launchFrame(width, height, progress);
+      assert.equal(lines.length, height);
+      assert.ok(lines.every((line: string): boolean => visibleWidth(line) <= width));
+    }
+  }
+  const display = (p: number): string =>
+    launchFrame(80, 24, p).map(stripTerminalSequences).join("\n");
+  assert.match(display(0), /BOOT/);
+  assert.match(display(0.55), /SYNC/);
+  assert.match(display(1), /READY.*100%/);
+  assert.notEqual(display(0.25), display(0.75));
+});
+
+test("launch hands control back to chat on skip and handles quitting", async (t: TestContext): Promise<void> => {
+  const terminal = new VirtualTerminal();
+  const tui = new ThemedTui(terminal, themes.get("eldritch"));
+  tui.start();
+  t.after((): void => tui.stop());
+  const splash = playLaunch(tui);
+  tui.renderNow();
+  assert.match(tui.getScreenLines().map(stripTerminalSequences).join("\n"), /D U R A N D A L/);
+  terminal.input("\x1b");
+  assert.equal(await splash, "continue");
+  const quit = playLaunch(tui);
+  terminal.input("\x03");
+  assert.equal(await quit, "quit");
+  const screen = new Screen(tui, "demo");
+  tui.renderNow();
+  terminal.input("a");
+  assert.equal(screen.composer.editor.getText(), "a");
+  assert.ok(!tui.getScreenLines().join("\n").includes("BOOT"));
+});

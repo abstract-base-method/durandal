@@ -1,0 +1,30 @@
+import type { JsonValue } from "@earendil-works/chord/json";
+
+export interface ToolLine {
+  role: "tool";
+  order: number;
+  group?: number;
+  agent: string;
+  name: string;
+  args: JsonValue;
+  text: string;
+  status: "running" | "done" | "error";
+}
+
+export type AgentMessage = {
+  role: "agent";
+  from: string;
+  recipients: string[];
+  mode: "direct" | "broadcast" | "review";
+  text: string;
+};
+
+export type DeveloperLine = {
+  role: "developer";
+  agent: string;
+  path: string;
+  text: string;
+};
+
+export type Line =
+  DeveloperLine | AgentMessage | { role: "assistant" | "user"; text: string } | ToolLine;

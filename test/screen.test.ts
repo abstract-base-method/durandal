@@ -1,0 +1,122 @@
+import assert from "node:assert/strict";
+import { type TestContext, test } from "node:test";
+import { stripTerminalSequences, TuiAltScreen, visibleWidth } from "@earendil-works/pi-tui";
+import type { Line } from "../src/chat/line.ts";
+import { formatElapsed } from "../src/ui/elapsed.ts";
+import { Screen } from "../src/ui/screen.ts";
+import { VirtualTerminal } from "./virtual-terminal.ts";
+
+class TestScreen extends TuiAltScreen {
+  frame(): string[] {
+    this.requestRender();
+    this.doRender();
+    return this.getScreenLines().map(stripTerminalSequences);
+  }
+}
+
+test("only the transcript scrolls and incoming text preserves a manual scroll position", (t: TestContext): void => {
+  const tui = new TestScreen(new VirtualTerminal());
+  const screen = new Screen(tui, "test");
+  screen.model = "provider/test";
+  screen.transcript.setHistory(
+    Array.from(
+      { length: 40 },
+      (_: unknown, i: number): Line => ({ role: "user", text: `Question ${i}` }),
+    ),
+  );
+  tui.start();
+  t.after((): void => tui.stop({ preserveScreen: true }));
+  const bottom = tui.frame();
+  assert.equal(bottom.length, 18);
+  assert.match(bottom.join("\n"), /Question 39/);
+  tui.scrollToTop();
+  const top = tui.frame();
+  assert.match(top.join("\n"), /Question 0/);
+  assert.equal(top[0], bottom[0]);
+  assert.match(top[0] ?? "", /Durandal/);
+  assert.deepEqual(top.slice(-4), bottom.slice(-4));
+  assert.match(top.join("\n"), /Ask anything/);
+  assert.match(top.at(-1) ?? "", /\/quit/);
+  screen.transcript.setPartial("Streaming response");
+  assert.deepEqual(tui.frame(), top);
+  tui.scrollToBottom();
+  assert.match(tui.frame().join("\n"), /Streaming response/);
+});
+
+test("multiline prompts and Markdown fit narrow and wide terminals", (): void => {
+  const screen = new Screen(new TuiAltScreen(new VirtualTerminal()), "test");
+  screen.model = "provider/long-model-id";
+  screen.transcript.setHistory([
+    { role: "user", text: "A long question about 日本語 and emoji 🎈" },
+    { role: "assistant", text: "**Hello**\n\n`code` \u001b]52;c;SGVsbG8=\u0007" },
+  ]);
+  screen.composer.editor.setText("line one\nline two");
+  for (const width of [18, 42, 80, 140]) {
+    const rows = [...screen.transcript.render(width), ...screen.renderComposer(width, 24)];
+    assert.ok(rows.every((row: string): boolean => visibleWidth(row) <= width));
+    assert.ok(!rows.join("").includes("]52;"));
+    const text = rows.map(stripTerminalSequences).join("\n");
+    assert.match(text, /Hello/);
+    assert.match(text, /line one/);
+    assert.match(text, /line two/);
+  }
+});
+
+test("turn time includes all smaller units at each boundary", (): void => {
+  assert.equal(formatElapsed(59_999), "59s");
+  assert.equal(formatElapsed(60_000), "1m 0s");
+  assert.equal(formatElapsed(3_599_999), "59m 59s");
+  assert.equal(formatElapsed(3_600_000), "1h 0m 0s");
+  assert.equal(formatElapsed(86_399_999), "23h 59m 59s");
+  assert.equal(formatElapsed(86_400_000), "1d 0h 0m 0s");
+  assert.equal(formatElapsed(183_845_000), "2d 3h 4m 5s");
+});
+
+test("clicks toggle individual tools in a scrolled group across refreshes", (t: TestContext): void => {
+  const terminal = new VirtualTerminal();
+  const tui = new TestScreen(terminal);
+  const screen = new Screen(tui, "tools");
+  screen.model = "demo";
+  const tool = {
+    role: "tool" as const,
+    name: "echo",
+    agent: "root",
+    args: { value: "sample" },
+    text: "ok",
+    status: "done" as const,
+  };
+  const lines: Line[] = [
+    { role: "user", text: "long message\n".repeat(25) },
+    { ...tool, order: 1, group: 10 },
+    { role: "agent", from: "worker", recipients: ["root"], mode: "direct", text: "update" },
+    { ...tool, order: 2, group: 10, status: "running" },
+    { ...tool, order: 3 },
+  ];
+  screen.transcript.setHistory(lines);
+  tui.start();
+  t.after((): void => tui.stop({ preserveScreen: true }));
+  function click(label: string): void {
+    const frame = tui.frame();
+    const y = frame.findIndex((row: string): boolean => row.includes(label)) + 1;
+    assert.ok(y, frame.join("\n"));
+    terminal.input(`\x1b[<0;3;${y}M`);
+    terminal.input(`\x1b[<0;3;${y}m`);
+  }
+  const frame = tui.frame();
+  const index = frame.findIndex((row: string): boolean => row.includes("2 tool calls"));
+  assert.ok(index >= 0, frame.join("\n"));
+  assert.match(frame[index + 1] ?? "", /▸ #1/);
+  assert.match(frame[index + 2] ?? "", /▸ #2/);
+  assert.ok(screen.scroll.scrollTop > 0);
+  click("#2");
+  assert.match(tui.frame().join("\n"), /▸ #1.*\n.*▾ #2.*\n.*\{\n.*"arguments"/);
+  lines[3] = { ...tool, order: 2, group: 10 };
+  screen.transcript.setHistory(lines);
+  assert.match(tui.frame().join("\n"), /▾ #2 root .*echo done/);
+  click("#2");
+  assert.doesNotMatch(tui.frame().join("\n"), /"arguments"/);
+  click("update");
+  assert.doesNotMatch(tui.frame().join("\n"), /▾/);
+  terminal.input("z");
+  assert.equal(screen.composer.editor.getText(), "z");
+});

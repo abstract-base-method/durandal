@@ -1,0 +1,38 @@
+# Copy to ./durandal.toml or ~/.config/durandal/durandal.toml.
+# Uncomment to select a default for new chats or reuse a named session.
+# model = "openai/gpt-4.1-mini"
+# session = "notes"
+
+# Use a built-in name or a custom palette defined below.
+theme = "eldritch"
+launchLogo = true
+maxConcurrentCompletions = 10
+
+# Choose "ask", "allow-from-base", "deny-all", "allow-all", or "by-tool".
+# Only "by-tool" uses the table below. Unlisted tools ask.
+permissions = "by-tool"
+
+[tools]
+question = "allow"
+subagent = "allow"
+read_file = "allow-from-base"
+read_content = "allow-from-base"
+write_file = "allow-from-base"
+search_directory = "allow-from-base"
+write_content = "allow-from-base"
+list_directory = "allow-from-base"
+
+# Each color is optional and inherits from the base (default: eldritch).
+[themes.dusk]
+base = "eldritch"
+background = "#181825"
+panel = "#11111b"
+foreground = "#cdd6f4"
+cyan = "#89dceb"
+magenta = "#cba6f7"
+muted = "#a6adc8"
+line = "#585b70"
+red = "#f38ba8"
+green = "#a6e3a1"
+yellow = "#f9e2af"
+blue = "#89b4fa"

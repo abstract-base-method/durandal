@@ -1,0 +1,12 @@
+node_modules/
+.durandal/
+dist/
+/result
+/result-*
+coverage/
+*.tsbuildinfo
+*.log
+.env
+.env.*
+!.env.example
+.DS_Store

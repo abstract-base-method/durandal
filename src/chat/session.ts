@@ -1,0 +1,44 @@
+import type { Approvals } from "@durandal/hooks/approvals";
+import type { Questions } from "@durandal/tools/questions";
+import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
+import type { Line } from "./line.ts";
+
+export type Prompt = { kind: "message" | "goal"; text: string };
+
+export interface AgentNode {
+  name: string;
+  parent: string | undefined;
+}
+
+export interface AgentView {
+  nodes: AgentNode[];
+  selected: string;
+  model: string | undefined;
+  lines: Line[];
+  partial: string;
+  running: boolean;
+}
+
+export interface Chat {
+  agents(selected: string): Promise<AgentView>;
+  readonly questions: Questions;
+  readonly permissions: Approvals;
+  readonly catalog: readonly string[];
+  readonly model: string | undefined;
+  readonly effort: ModelThinkingLevel;
+  readonly efforts: readonly ModelThinkingLevel[];
+  readonly queued: { name: string; effort: ModelThinkingLevel } | undefined;
+  readonly reviewing: boolean;
+  selectModel(name: string): Promise<void>;
+  setEffort(level: string): Promise<void>;
+  goal(prompt: string): Promise<void>;
+  refreshModels(): Promise<void>;
+  stream(update: (text: string) => void): () => void;
+  onToolsChanged(update: () => void): () => void;
+  history(): Promise<Line[]>;
+  reset(name?: string): Promise<void>;
+  send(text: string): Promise<void>;
+  resume(): Promise<void>;
+  abort(): Promise<void>;
+  close(): Promise<void>;
+}

@@ -1,0 +1,85 @@
+import { createHooks } from "@durandal/hooks";
+import type { Approvals } from "@durandal/hooks/approvals";
+import { agentInstructions, createTools, type Transit } from "@durandal/tools";
+import type { Questions } from "@durandal/tools/questions";
+import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
+import type { Models } from "@earendil-works/pi-ai/models";
+import {
+  type Conversation,
+  createRegistry,
+  defineExtension,
+  Harness,
+  type Storage,
+} from "@earendil-works/pi-durable";
+import { agentTask } from "./agent-task.ts";
+import { Agents } from "./agents.ts";
+import { limitCompletions } from "./completion-limit.ts";
+import { developer } from "./instructions.ts";
+import type { ChatOptions } from "./options.ts";
+import { Timeline } from "./timeline.ts";
+
+export interface ActiveSession {
+  harness: Harness;
+  root: Conversation;
+  agents: Agents;
+}
+
+export interface Runtime {
+  permissions: Approvals;
+  questions: Questions;
+  timeline: Timeline;
+  open(storage: Storage): Promise<ActiveSession>;
+}
+
+export async function createRuntime(
+  providers: Models,
+  options: ChatOptions,
+  base: string,
+): Promise<Runtime> {
+  const timeline = new Timeline(await agentInstructions(base));
+  const { models, permissions, registrations } = createHooks(
+    limitCompletions(providers, options.maxConcurrentCompletions),
+    options.permissions,
+    options.hooks,
+    timeline.hooks,
+    base,
+  );
+  const questions: Questions = { prompt: undefined };
+  let agents: Agents | undefined;
+  const transit: Transit = async (...args) => {
+    if (!agents) throw new Error("No active session.");
+    return agents.execute(...args);
+  };
+  const tools = options.tools ?? createTools(questions, transit, timeline.onRead);
+  const registry = createRegistry();
+  registry.install(
+    defineExtension({
+      name: "durandal",
+      tools,
+      tasks: [agentTask],
+      sections: [developer],
+      hooks: registrations,
+    }),
+  );
+  return {
+    permissions,
+    questions,
+    timeline,
+    async open(storage: Storage): Promise<ActiveSession> {
+      const harness = await Harness.open(
+        storage,
+        { models, registry, settings: { toolExecution: "sequential" } },
+        ctx,
+      );
+      try {
+        const root = await harness.root(ctx);
+        agents = new Agents(harness, root, timeline);
+        timeline.root = root;
+        return { harness, root, agents };
+      } catch (error) {
+        await harness.close(ctx);
+        throw error;
+      }
+    },
+  };
+}

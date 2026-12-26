@@ -1,0 +1,109 @@
+import { ProcessTerminal, type TerminalColors } from "@earendil-works/pi-tui";
+import type { AgentView, Chat } from "../chat/session.ts";
+import { bindDialogs } from "./bind-dialogs.ts";
+import { bindInput } from "./bind-input.ts";
+import { playLaunch } from "./launch/play.ts";
+import { login } from "./login.ts";
+import type { Setting } from "./picker.ts";
+import type { Providers } from "./providers.ts";
+import { Screen } from "./screen.ts";
+import type { Palette } from "./theme/palette.ts";
+import { ThemedTui } from "./theme/themed-tui.ts";
+import { createTurnQueue } from "./turn-queue.ts";
+
+interface DisplayOptions {
+  theme: Palette | undefined;
+  launchLogo: boolean;
+}
+
+export async function runTerminal(
+  chat: Chat,
+  session: string,
+  models: Providers,
+  options: DisplayOptions,
+): Promise<void> {
+  const tui = new ThemedTui(new ProcessTerminal(), options.theme);
+  tui.start();
+  try {
+    if (options.launchLogo && (await playLaunch(tui)) === "quit") return;
+    await runChat(tui, chat, session, models);
+  } finally {
+    tui.stop({ preserveScreen: true });
+  }
+}
+
+export async function runChat(
+  tui: ThemedTui,
+  chat: Chat,
+  session: string,
+  models: Providers,
+): Promise<void> {
+  const screen = new Screen(tui, session, chat.permissions.mode);
+  screen.composer.shade = tui.panel;
+  const exit = Promise.withResolvers<void>();
+
+  async function connect(query: string): Promise<void> {
+    const provider = await login(tui, models, query);
+    if (!provider) return;
+    await chat.refreshModels();
+    screen.syncSettings(chat);
+    screen.notice = "Connected. Use /model to choose a model.";
+    if (chat.catalog.some((name: string): boolean => name.startsWith(`${provider}/`)))
+      screen.showPicker("model", chat.catalog, `${provider}/`);
+  }
+
+  async function changeSetting(kind: Setting, value: string): Promise<void> {
+    switch (kind) {
+      case "model":
+        await chat.selectModel(value);
+        break;
+      case "effort":
+        await chat.setEffort(value);
+        break;
+      case "permissions":
+        chat.permissions.setMode(value);
+        break;
+    }
+    screen.notice = "";
+    screen.syncSettings(chat);
+  }
+
+  using bindings = new DisposableStack();
+  bindings.defer(bindDialogs(tui, chat));
+  const turns = await createTurnQueue(tui, screen, chat, exit.reject);
+  bindings.defer(turns.close);
+  const unbindInput = bindInput(tui, screen, {
+    get efforts(): readonly string[] {
+      return chat.efforts;
+    },
+    get modes(): readonly string[] {
+      return chat.permissions.modes;
+    },
+    get catalog(): readonly string[] {
+      return chat.catalog;
+    },
+    choose(kind: Setting, value: string): void {
+      changeSetting(kind, value).catch(screen.warn);
+    },
+    login(query: string): void {
+      connect(query).catch(screen.warn);
+    },
+    agents: (selected: string): Promise<AgentView> => chat.agents(selected),
+    quit: (): void => exit.resolve(),
+    warn: screen.warn,
+    abort: turns.abort,
+    reset: turns.reset,
+    send: turns.send,
+  });
+  bindings.defer(unbindInput);
+  if (!tui.panel) {
+    tui
+      .queryTerminalColors({ timeoutMs: 200 })
+      .then((colors: TerminalColors): void => {
+        screen.composer.setColors(colors);
+        tui.requestRender();
+      })
+      .catch(screen.warn);
+  }
+  await exit.promise;
+}

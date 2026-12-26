@@ -1,0 +1,49 @@
+{
+  "name": "durandal",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "overrides": {
+    "@earendil-works/pi-coding-agent": {
+      "semver": "7.8.6"
+    }
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "chat": "node --conditions=development src/index.ts",
+    "test": "node --conditions=development --test test/*.test.ts && bun test --conditions=development test/session-store.test.ts",
+    "dev": "node --conditions=development --watch src/index.ts",
+    "build": "npm run typecheck && npm run compile -- --outfile dist/durandal",
+    "compile": "bun build --compile --conditions=development --no-compile-autoload-dotenv --no-compile-autoload-bunfig src/index.ts",
+    "start": "./dist/durandal",
+    "typecheck": "tsc --project tsconfig.check.json",
+    "lint:signatures": "node lint-signatures.ts",
+    "lint": "biome lint --error-on-warnings . && npm run lint:signatures",
+    "format": "biome format --write .",
+    "check": "npm run typecheck && biome check --error-on-warnings . && npm run lint:signatures",
+    "fix": "biome check --write --error-on-warnings . && npm run typecheck && npm run lint:signatures"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.12",
+    "@types/node": "24.19.5",
+    "bun": "1.5.0",
+    "typescript": "7.1.2"
+  },
+  "dependencies": {
+    "@durandal/hooks": "*",
+    "@durandal/tools": "*",
+    "@earendil-works/chord": "1.11.0",
+    "@earendil-works/pi-ai": "1.11.0",
+    "@earendil-works/pi-coding-agent": "1.11.0",
+    "@earendil-works/pi-durable": "1.11.0",
+    "@earendil-works/pi-schema": "1.11.0",
+    "@earendil-works/pi-tui": "1.11.0",
+    "smol-toml": "1.9.1"
+  },
+  "workspaces": [
+    "src/hooks",
+    "src/tools"
+  ]
+}

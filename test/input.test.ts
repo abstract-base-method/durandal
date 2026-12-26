@@ -1,0 +1,304 @@
+import assert from "node:assert/strict";
+import { type TestContext, test } from "node:test";
+import { setImmediate } from "node:timers/promises";
+import { stripTerminalSequences, TuiAltScreen } from "@earendil-works/pi-tui";
+import type { AgentView, Prompt } from "../src/chat/session.ts";
+import { bindInput } from "../src/ui/bind-input.ts";
+import { Screen } from "../src/ui/screen.ts";
+import { VirtualTerminal } from "./virtual-terminal.ts";
+
+interface InputWindow {
+  terminal: VirtualTerminal;
+  screen: Screen;
+  events: string[];
+  catalog: string[];
+  submit(text: string): void;
+  rendered(): string;
+  unbind(): void;
+}
+
+function inputWindow(t: TestContext): InputWindow {
+  const terminal = new VirtualTerminal();
+  const tui = new TuiAltScreen(terminal);
+  const screen = new Screen(tui, "commands");
+  const events: string[] = [];
+  const catalog: string[] = [];
+  const unbind = bindInput(tui, screen, {
+    catalog,
+    efforts: ["off", "low", "high"],
+    modes: ["ask", "deny-all"],
+    choose(kind: string, value: string): void {
+      events.push(`${kind} ${value}`);
+    },
+    async agents(selected: string): Promise<AgentView> {
+      return {
+        nodes: [
+          { name: "root", parent: undefined },
+          { name: "one", parent: "root" },
+          { name: "two", parent: "root" },
+          { name: "three", parent: "two" },
+        ],
+        model: "demo/chat",
+        selected,
+        lines: [{ role: "assistant", text: `Chat for ${selected}` }],
+        partial: "",
+        running: false,
+      };
+    },
+    send({ text, kind }: Prompt): void {
+      events.push(kind === "goal" ? `goal ${text}` : text);
+    },
+    reset(): void {
+      events.push("new");
+    },
+    login(query: string): void {
+      events.push(query);
+    },
+    quit(): void {
+      events.push("quit");
+    },
+    abort(): void {
+      events.push("abort");
+    },
+    warn(error: unknown): void {
+      events.push(String(error));
+    },
+  });
+  tui.start();
+  t.after((): void => {
+    unbind();
+    tui.stop({ preserveScreen: true });
+  });
+  function submit(text: string): void {
+    screen.composer.editor.setText(text);
+    terminal.input("\r");
+  }
+  function rendered(): string {
+    tui.renderNow();
+    return tui.getScreenLines().map(stripTerminalSequences).join("\n");
+  }
+  return { terminal, screen, events, catalog, submit, rendered, unbind };
+}
+
+test("commands filter models, complete prefixes and dispatch the selected action", (t: TestContext): void => {
+  const { terminal, screen, events, catalog, submit, rendered } = inputWindow(t);
+  terminal.input("/");
+  assert.match(rendered(), /\/new/);
+  terminal.input("\x1b[B");
+  terminal.input("\t");
+  assert.equal(screen.composer.editor.getText(), "/model");
+  assert.doesNotMatch(rendered(), /\/new/);
+  terminal.input("\x1b");
+  submit("/ne");
+  assert.equal(events.shift(), "new");
+  submit("/model");
+  assert.match(events.shift() ?? "", /No chat models/);
+  catalog.push("one/demo", "two/test", "two/demo", "two/demo-plus");
+  submit("/model TWO demo");
+  terminal.input("\x1b[B");
+  terminal.input("\r");
+  submit("hello");
+  submit("/login copilot");
+  submit("/new");
+  submit("/quit");
+  assert.deepEqual(events.splice(0), ["model two/demo-plus", "hello", "copilot", "new", "quit"]);
+});
+
+test("settings shortcuts preserve the draft and goal submission requires a request", (t: TestContext): void => {
+  const { terminal, screen, events, catalog, submit, rendered } = inputWindow(t);
+  catalog.push("one/demo", "two/test", "two/demo", "two/demo-plus");
+  screen.model = "one/demo";
+  screen.effort = "low";
+  assert.match(rendered(), /one\/demo · effort low/);
+  submit("/permissions");
+  assert.match(rendered(), /Select permissions/);
+  terminal.input("\x1b[B");
+  terminal.input("\r");
+  submit("/permissions ask");
+  submit("/effort high");
+  submit("/goal");
+  assert.equal(screen.composer.editor.getText(), "/goal ");
+  submit("/goal finish this");
+  screen.composer.editor.setText("draft");
+  terminal.input("\x14");
+  assert.match(rendered(), /Select effort/);
+  assert.match(rendered(), /More reasoning/);
+  terminal.input("\x1b[B");
+  terminal.input("\r");
+  assert.equal(screen.composer.editor.getText(), "draft");
+  terminal.input("\x1b[109;5u");
+  assert.match(rendered(), /Select model/);
+  terminal.input("\x1b");
+  assert.equal(screen.composer.editor.getText(), "draft");
+  terminal.input("\x1b");
+  assert.deepEqual(events.splice(0), [
+    "permissions deny-all",
+    "permissions ask",
+    "effort high",
+    "goal finish this",
+    "effort high",
+  ]);
+});
+
+test("editing in an external editor preserves the draft on failure", async (t: TestContext): Promise<void> => {
+  const { screen, terminal, events } = inputWindow(t);
+  const key = "EDITOR";
+  const original = process.env[key];
+  t.after((): void => {
+    if (original === undefined) delete process.env[key];
+    else process.env[key] = original;
+  });
+  const { editor } = screen.composer;
+  editor.setText("draft '$HOME'");
+  process.env[key] =
+    `"${process.execPath}" -e 'require("node:fs").appendFileSync(process.argv[1], "\\nsecond line\\n")'`;
+  terminal.input("\x07");
+  await t.waitFor((): void => assert.equal(editor.getText(), "draft '$HOME'\nsecond line"));
+  assert.equal(events.length, 0);
+  process.env[key] = "false";
+  terminal.input("\x07");
+  await t.waitFor((): void => assert.match(events[0] ?? "", /Draft unchanged/));
+  assert.equal(editor.getText(), "draft '$HOME'\nsecond line");
+  events.shift();
+  delete process.env[key];
+  terminal.input("\x07");
+  await t.waitFor((): void => assert.match(events[0] ?? "", /Set \$EDITOR/));
+  events.shift();
+  terminal.input("\x1b");
+});
+
+test("tool inspection follows the selection and closes with Escape", (t: TestContext): void => {
+  const { screen, terminal, rendered } = inputWindow(t);
+  const tool = {
+    role: "tool" as const,
+    name: "echo",
+    agent: "root",
+    args: { word: "green" },
+    text: JSON.stringify({ reply: "blue" }),
+    status: "done" as const,
+  };
+  screen.transcript.setHistory([
+    { ...tool, order: 1 },
+    { ...tool, order: 2 },
+  ]);
+  assert.match(rendered(), /#1 root .*echo done/);
+  assert.doesNotMatch(rendered(), /"arguments"/);
+  terminal.input("\x0f");
+  assert.match(rendered(), /▾ #2/);
+  assert.match(rendered(), /"arguments"/);
+  assert.match(rendered(), /"reply": "blue"/);
+  terminal.input("\x1b[A");
+  assert.match(rendered(), /▾ #1/);
+  terminal.input("\x1b");
+  assert.doesNotMatch(rendered(), /"arguments"/);
+});
+
+test("a busy chat accepts multiline prompts and queues settings but refuses reset", (t: TestContext): void => {
+  const { terminal, screen, events, catalog, submit, rendered } = inputWindow(t);
+  catalog.push("one/demo", "two/test", "two/demo", "two/demo-plus");
+  screen.model = "one/demo";
+  screen.effort = "low";
+  const { editor } = screen.composer;
+  screen.turn = { started: Date.now(), reviewing: false, pending: [] };
+  submit("/new");
+  assert.match(events.shift() ?? "", /unavailable during a turn/);
+  assert.equal(editor.getText(), "/new");
+  editor.setText("");
+  terminal.input("a");
+  terminal.input("\x1b[13;3u");
+  terminal.input("b");
+  terminal.input("\x1b\r");
+  terminal.input("c");
+  assert.equal(screen.composer.editor.getText(), "a\nb\nc");
+  terminal.input("\r");
+  assert.deepEqual(events.splice(0), ["a\nb\nc"]);
+  assert.equal(screen.composer.editor.getText(), "");
+  terminal.input("\x1b[109;5u");
+  assert.match(rendered(), /next turn/);
+  terminal.input("\x1b[B");
+  terminal.input("\r");
+  submit("/effort");
+  terminal.input("\x1b");
+  submit("/permissions deny-all");
+  assert.deepEqual(events.splice(0), ["model two/test", "permissions deny-all"]);
+  screen.queued = { name: "two/test", effort: "high" };
+  screen.turn.reviewing = true;
+  assert.match(rendered(), /Next turn · two\/test · effort high/);
+  assert.match(rendered(), /Reviewing goal/);
+});
+
+test("the agent browser navigates parents, children and peers and returns to the transcript", async (t: TestContext): Promise<void> => {
+  const { screen, terminal, submit, rendered } = inputWindow(t);
+  const tool = {
+    role: "tool" as const,
+    name: "echo",
+    agent: "root",
+    args: { word: "green" },
+    text: JSON.stringify({ reply: "blue" }),
+    status: "done" as const,
+  };
+  screen.transcript.setHistory([
+    { ...tool, order: 1 },
+    { ...tool, order: 2 },
+  ]);
+  screen.turn = { started: Date.now(), reviewing: false, pending: [] };
+  submit("/agents");
+  await setImmediate();
+  assert.match(rendered(), /Chat for root/);
+  for (const [key, name] of [
+    ["B", "one"],
+    ["C", "two"],
+    ["B", "three"],
+    ["A", "two"],
+    ["C", "one"],
+  ]) {
+    terminal.input(`\x1b[${key}`);
+    await setImmediate();
+    assert.ok(rendered().includes(`Chat for ${name}`), rendered());
+  }
+  terminal.input("\x1b[D");
+  assert.match(rendered(), /#1 root .*echo done/);
+  screen.transcript.setHistory([
+    {
+      role: "agent",
+      mode: "broadcast",
+      from: "agent-2",
+      recipients: ["agent-3"],
+      text: "full message on the timeline",
+    },
+  ]);
+  assert.match(rendered(), /broadcast · agent-2 → agent-3/);
+  assert.match(rendered(), /full message on the timeline/);
+});
+
+test("command arguments and availability are checked before dispatch", (t: TestContext): void => {
+  const { screen, submit, events, rendered } = inputWindow(t);
+  screen.turn = { started: Date.now(), reviewing: false, pending: [] };
+  screen.composer.editor.setText("/");
+  assert.match(rendered(), /\/goal/);
+  assert.doesNotMatch(rendered(), /\/new|\/quit/);
+  submit("/goal\nfix this\nthen test");
+  submit("/permissions\task");
+  submit("/quit");
+  assert.deepEqual(events.splice(0), [
+    "goal fix this\nthen test",
+    "permissions ask",
+    "That command is unavailable during a turn.",
+  ]);
+  assert.equal(screen.composer.editor.getText(), "/quit");
+  screen.turn = undefined;
+  submit("/new accidental");
+  submit("/nonexistent");
+  assert.deepEqual(events, [
+    "/new takes no arguments.",
+    "Unknown command. Use /help for shortcuts.",
+  ]);
+});
+
+test("unbinding input stops the old command handlers", (t: TestContext): void => {
+  const { terminal, unbind, submit, events } = inputWindow(t);
+  unbind();
+  terminal.input("\x03");
+  submit("/new");
+  assert.deepEqual(events, []);
+});

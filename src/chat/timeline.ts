@@ -1,0 +1,107 @@
+import { dirname } from "node:path";
+import { agentInstructions, type InstructionFile } from "@durandal/tools";
+import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
+import { copyJson } from "@earendil-works/chord/json";
+import { contentText } from "@earendil-works/pi-ai";
+import {
+  type Conversation,
+  type ConversationId,
+  defineEntry,
+  type EntryDraft,
+  type HookApi,
+  LiveDoc,
+  type ToolDiagnostic,
+  type ToolExecutionResult,
+  type ToolHookCall,
+  type ToolHooks,
+  type Tx,
+} from "@earendil-works/pi-durable";
+import { agentId } from "./agent-id.ts";
+import { instruct } from "./instructions.ts";
+import type { AgentMessage, ToolLine } from "./line.ts";
+
+export const messageEvent = defineEntry<AgentMessage>("durandal.transit");
+
+type ToolEvent = Omit<ToolLine, "role" | "order"> & { task: number };
+export const toolEvent = defineEntry<ToolEvent>("durandal.tool");
+
+export class Timeline {
+  readonly launch: InstructionFile;
+
+  constructor(launch: InstructionFile) {
+    this.launch = launch;
+  }
+
+  root?: Conversation;
+  changed?: () => void;
+
+  readonly onRead = async (path: string, id: ConversationId): Promise<void> => {
+    if (!this.root) return;
+    const file = await agentInstructions(dirname(path));
+    await instruct(this.root, id, file, "read");
+  };
+
+  private async append(entry: EntryDraft, ids: ConversationId[]): Promise<void> {
+    const root = this.root;
+    if (!root) return;
+    await root.commit(async (tx: Tx): Promise<void> => {
+      for (const id of new Set([root.id, ...ids])) await tx.appendEntry(id, entry);
+    }, ctx);
+    this.changed?.();
+  }
+
+  async message(
+    sender: ConversationId,
+    recipients: ConversationId[],
+    mode: AgentMessage["mode"],
+    text: string,
+  ): Promise<void> {
+    const data: AgentMessage = {
+      role: "agent",
+      from: agentId(sender),
+      recipients: recipients.map(agentId),
+      mode,
+      text,
+    };
+    await this.append({ kind: messageEvent.kind, data }, [sender, ...recipients]);
+  }
+
+  private async record(
+    call: ToolHookCall,
+    api: HookApi,
+    result?: ToolExecutionResult,
+  ): Promise<undefined> {
+    const text = result
+      ? contentText(result.output ?? []) ||
+        result.diagnostics
+          ?.map((diagnostic: ToolDiagnostic): string => diagnostic.message)
+          .join("\n") ||
+        ""
+      : "";
+    // The root sees mirrored child calls without the child's assistant entry.
+    const live =
+      api.conversationId === this.root?.id || call.parent
+        ? undefined
+        : await api.snapshot(LiveDoc, api.conversationId, ctx);
+    const data: ToolEvent = {
+      task: api.taskId,
+      ...(live?.run && live.tools && live.tools.length > 1 ? { group: live.run.taskId } : {}),
+      agent: agentId(api.conversationId),
+      name: call.name,
+      args: copyJson(call.arguments) ?? null,
+      status: !result ? "running" : result.isError ? "error" : "done",
+      text,
+    };
+    await this.append({ kind: toolEvent.kind, data }, [api.conversationId]);
+    return undefined;
+  }
+
+  readonly hooks: ToolHooks = {
+    beforeTool: (call: ToolHookCall, api: HookApi): Promise<undefined> => this.record(call, api),
+    afterTool: (
+      call: ToolHookCall,
+      result: ToolExecutionResult,
+      api: HookApi,
+    ): Promise<undefined> => this.record(call, api, result),
+  };
+}

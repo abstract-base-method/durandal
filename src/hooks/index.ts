@@ -1,0 +1,35 @@
+import type { Models } from "@earendil-works/pi-ai/models";
+import { withClientIdentity } from "@earendil-works/pi-ai/utils/identity";
+import type { HookRegistration, ToolHooks } from "@earendil-works/pi-durable";
+import type { Approvals } from "./approvals.ts";
+import { CompletionStream } from "./completion-stream.ts";
+import { defaults, registerHooks } from "./defaults.ts";
+import type { ChatHooks } from "./handlers.ts";
+import { Permissions } from "./permissions.ts";
+import type { Policy } from "./policy.ts";
+
+export { permissionModes, toolRules } from "./policy.ts";
+
+interface SessionHooks {
+  models: Models;
+  permissions: Approvals;
+  registrations: HookRegistration[];
+}
+
+export function createHooks(
+  models: Models,
+  policy?: Policy,
+  handlers: ChatHooks = defaults,
+  timeline?: ToolHooks,
+  base?: string,
+): SessionHooks {
+  const permissions = new Permissions(policy, base);
+  const { preCompletion } = handlers;
+  const registrations = registerHooks(handlers, permissions, timeline);
+  if (!preCompletion) return { models, permissions, registrations };
+  // Use a forwarding Models instance so the shared provider collection stays untouched.
+  const wrapped = withClientIdentity(models, {});
+  wrapped.streamSimple = (...args: Parameters<Models["streamSimple"]>): CompletionStream =>
+    new CompletionStream(models.streamSimple(...args), preCompletion);
+  return { models: wrapped, permissions, registrations };
+}

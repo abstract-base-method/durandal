@@ -1,0 +1,171 @@
+import assert from "node:assert/strict";
+import { type TestContext, test } from "node:test";
+import { setImmediate } from "node:timers/promises";
+import {
+  envApiKeyAuth,
+  fauxAssistantMessage,
+  fauxProvider,
+  InMemoryCredentialStore,
+} from "@earendil-works/pi-ai";
+import { ModelRuntime } from "@earendil-works/pi-coding-agent";
+import { MemoryStorage } from "@earendil-works/pi-durable";
+import { stripTerminalSequences } from "@earendil-works/pi-tui";
+import type { Line } from "../src/chat/line.ts";
+import type { Chat } from "../src/chat/session.ts";
+import { openChat } from "../src/chat.ts";
+import { runChat } from "../src/ui/terminal.ts";
+import { ThemedTui } from "../src/ui/theme/themed-tui.ts";
+import { VirtualTerminal } from "./virtual-terminal.ts";
+
+interface TerminalSession {
+  terminal: VirtualTerminal;
+  chat: Chat;
+  running: Promise<void>;
+  submit(text: string): void;
+  frame(): string;
+}
+
+async function startTerminal(
+  t: TestContext,
+  provider: Parameters<ModelRuntime["registerNativeProvider"]>[0],
+  model?: string,
+): Promise<TerminalSession> {
+  const runtime = await ModelRuntime.create({
+    credentials: new InMemoryCredentialStore(),
+    modelsPath: null,
+    refreshOnCreate: false,
+  });
+  runtime.registerNativeProvider(provider);
+  const chat = await openChat(new MemoryStorage(), runtime, { model });
+  const terminal = new VirtualTerminal();
+  const tui = new ThemedTui(terminal, undefined);
+  tui.start();
+  t.after(async (): Promise<void> => {
+    tui.stop({ preserveScreen: true });
+    await chat.close();
+    await runtime.dispose();
+  });
+  const running = runChat(tui, chat, "test", runtime);
+  function frame(): string {
+    tui.renderNow();
+    return tui.getScreenLines().map(stripTerminalSequences).join("\n");
+  }
+  function submit(text: string): void {
+    for (const char of text) terminal.input(char);
+    terminal.input("\r");
+  }
+  // Let the in-memory history load before using the editor.
+  await setImmediate();
+  await t.waitFor((): void => {
+    const view = frame();
+    assert.match(view, /Ask anything/);
+    if (chat.model) assert.doesNotMatch(view, /No model selected/);
+    assert.doesNotMatch(view, /Working/);
+  });
+  return { terminal, chat, running, frame, submit };
+}
+
+test("queued prompts run in order, preserve drafts and stop on failure", {
+  timeout: 8000,
+}, async (t: TestContext): Promise<void> => {
+  const faux = fauxProvider({ models: [{ id: "queue" }], tokensPerSecond: 100000 });
+  faux.setResponses([
+    fauxAssistantMessage("one"),
+    fauxAssistantMessage("two"),
+    fauxAssistantMessage("three"),
+    fauxAssistantMessage("", { stopReason: "error", errorMessage: "Invalid API key" }),
+  ]);
+  const { terminal, chat, running, frame, submit } = await startTerminal(
+    t,
+    faux.provider,
+    `${faux.provider.id}/queue`,
+  );
+  assert.ok(chat.model);
+  submit("first");
+  submit("second");
+  submit("third");
+  terminal.input("x");
+  assert.match(frame(), /Queued \(2\) · second/);
+  await t.waitFor((): void => {
+    const view = frame();
+    assert.match(view, /• three/);
+    assert.doesNotMatch(view, /Working/);
+  });
+  assert.match(frame(), /› x/);
+  const history = await chat.history();
+  assert.deepEqual(
+    history
+      .filter((line: Line): boolean => line.role === "user")
+      .map((line: Line): string => line.text),
+    ["first", "second", "third"],
+  );
+  terminal.input("\x1b");
+  submit("broken");
+  submit("unsent");
+  await t.waitFor((): void => assert.match(frame(), /Canceled 1 queued/));
+  assert.equal(faux.state.callCount, 4);
+  terminal.input("\x1b[A");
+  assert.match(frame(), /› unsent/);
+  terminal.input("\x1b");
+  submit("interrupt");
+  submit("held");
+  submit("/goal later");
+  assert.match(frame(), /Queued \(2\) · held/);
+  terminal.input("\x1b");
+  await t.waitFor((): void => assert.match(frame(), /Canceled 2 queued prompts/));
+  terminal.input("\x1b[A");
+  assert.match(frame(), /› \/goal later/);
+  terminal.input("\x1b");
+  submit("/quit");
+  await running;
+  assert.equal(chat.questions.prompt, undefined);
+  assert.equal(chat.permissions.prompt, undefined);
+});
+
+test("login selects a new model, completes a reviewed goal and resets the chat", {
+  timeout: 8000,
+}, async (t: TestContext): Promise<void> => {
+  const faux = fauxProvider({
+    provider: "durandal-local",
+    models: [{ id: "example", reasoning: true }],
+    tokensPerSecond: 100000,
+  });
+  const name = `${faux.provider.id}/example`;
+  const { terminal, chat, running, frame, submit } = await startTerminal(t, {
+    ...faux.provider,
+    name: "Durandal Local",
+    auth: { apiKey: envApiKeyAuth("Durandal Local API key", []) },
+  });
+  assert.ok(!chat.catalog.includes(name));
+  submit("/login durandal-local");
+  await t.waitFor((): void => assert.match(frame(), /Durandal Local/));
+  terminal.input("\r");
+  await t.waitFor((): void => assert.match(frame(), /Enter Durandal Local API key/));
+  for (const char of "dummy-key") terminal.input(char);
+  assert.doesNotMatch(frame(), /dummy-key/);
+  terminal.input("\r");
+  await t.waitFor((): void => {
+    assert.match(frame(), /Select model/);
+    assert.match(frame(), /durandal-local\/example/);
+  });
+  terminal.input("\r");
+  await t.waitFor((): void => assert.equal(chat.model, name));
+  submit("/permissions deny-all");
+  assert.equal(chat.permissions.mode, "deny-all");
+  submit("/effort high");
+  await t.waitFor((): void => assert.equal(chat.effort, "high"));
+  faux.setResponses([
+    fauxAssistantMessage("Finished"),
+    fauxAssistantMessage('{"status":"complete"}'),
+  ]);
+  submit("/goal Run locally");
+  await t.waitFor((): void => assert.match(frame(), /Goal complete/));
+  assert.equal(faux.state.callCount, 2);
+  assert.match(frame(), /Finished/);
+  submit("/new");
+  await t.waitFor((): void => assert.doesNotMatch(frame(), /Working|Finished|Run locally/));
+  assert.equal(chat.model, name);
+  assert.equal(chat.permissions.mode, "deny-all");
+  submit("/quit");
+  await running;
+});

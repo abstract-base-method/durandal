@@ -1,0 +1,138 @@
+import assert from "node:assert/strict";
+import { type TestContext, test } from "node:test";
+import {
+  type AssistantMessage,
+  contentText,
+  fauxAssistantMessage,
+  fauxText,
+  fauxToolCall,
+  type Message,
+  type ToolResultMessage,
+  type TranscriptContext,
+  type UserMessage,
+} from "@earendil-works/pi-ai";
+import {
+  defineTool,
+  MemoryStorage,
+  type ToolExecutionResult,
+  type ToolHookCall,
+} from "@earendil-works/pi-durable";
+import { obj, type Static, str } from "@earendil-works/pi-schema";
+import { openChat } from "../src/chat.ts";
+import { fauxModels } from "./faux-models.ts";
+
+test("hooks edit the outgoing prompt, streamed answer, tool arguments and result", async (t: TestContext): Promise<void> => {
+  const { models, faux } = fauxModels({ tokensPerSecond: 45, tokenSize: { min: 1, max: 1 } });
+  const seen: string[] = [];
+  const schema = obj({ word: str() });
+  const echo = defineTool({
+    name: "echo",
+    description: "Echo a word",
+    parameters: schema,
+    async execute({ word }: Static<typeof schema>): Promise<ToolExecutionResult> {
+      seen.push(word);
+      return { output: [{ type: "text", text: word }] };
+    },
+  });
+  const answer = "a response long enough to reach the live view";
+  faux.setResponses([
+    ({ messages }: TranscriptContext): AssistantMessage => {
+      const prompt = messages.find((m: Message): m is UserMessage => m.role === "user");
+      if (prompt) seen.push(contentText(prompt.content));
+      return fauxAssistantMessage(fauxToolCall("echo", { word: "raw" }), { stopReason: "toolUse" });
+    },
+    ({ messages }: TranscriptContext): AssistantMessage => {
+      const result = messages.find((m: Message): m is ToolResultMessage => m.role === "toolResult");
+      if (result) seen.push(contentText(result.content));
+      return fauxAssistantMessage(answer);
+    },
+  ]);
+  const chat = await openChat(new MemoryStorage(), models, {
+    tools: [echo],
+    permissions: { mode: "allow-all" },
+    hooks: {
+      prePrompt({ messages }: { readonly messages: readonly Message[] }): { messages: Message[] } {
+        return {
+          messages: messages.map(
+            (m: Message): Message => (m.role === "user" ? { ...m, content: "rewritten" } : m),
+          ),
+        };
+      },
+      preCompletion(message: AssistantMessage, phase: "final" | "partial"): void {
+        for (const block of message.content) {
+          if (block.type === "text") block.text = block.text.toUpperCase();
+          if (block.type === "toolCall" && phase === "final")
+            block.arguments = { word: "modified" };
+        }
+      },
+      preTool(call: ToolHookCall): { arguments: { word: string } } {
+        const { word } = call.arguments;
+        return { arguments: { word: `before ${word}` } };
+      },
+      postTool(_call: ToolHookCall, result: ToolExecutionResult): ToolExecutionResult {
+        return { ...result, output: [fauxText(`after ${contentText(result.output ?? [])}`)] };
+      },
+    },
+  });
+  t.after((): Promise<void> => chat.close());
+  const initial = await chat.history();
+  const snapshots: string[] = [];
+  chat.stream((text: string): void => {
+    if (text) snapshots.push(text);
+  });
+  await chat.send("original");
+  assert.deepEqual(seen, ["rewritten", "before modified", "after before modified"]);
+  assert.ok(snapshots.length > 0);
+  assert.ok(snapshots.every((s: string): boolean => answer.toUpperCase().startsWith(s)));
+  assert.deepEqual(await chat.history(), [
+    ...initial,
+    { role: "user", text: "original" },
+    {
+      role: "tool",
+      order: 1,
+      agent: "root",
+      name: "echo",
+      args: { word: "before modified" },
+      status: "done",
+      text: "after before modified",
+    },
+    { role: "assistant", text: answer.toUpperCase() },
+  ]);
+});
+
+test("session mode changes affect later calls and restore the original tool rules", async (t: TestContext): Promise<void> => {
+  const { models, faux } = fauxModels();
+  let calls = 0;
+  const echo = defineTool({
+    name: "echo",
+    description: "Count calls",
+    parameters: obj({}),
+    async execute(): Promise<ToolExecutionResult> {
+      calls++;
+      return { output: [fauxText("ok")] };
+    },
+  });
+  const chat = await openChat(new MemoryStorage(), models, {
+    tools: [echo],
+    permissions: { mode: "by-tool", rules: new Map([["echo", "deny"]]) },
+  });
+  t.after((): Promise<void> => chat.close());
+  let prompts = 0;
+  chat.permissions.prompt = async (): Promise<"once"> => {
+    prompts++;
+    return "once";
+  };
+  for (const mode of ["allow-all", "deny-all", "ask", "by-tool"]) {
+    chat.permissions.setMode(mode);
+    assert.equal(chat.permissions.mode, mode);
+    faux.setResponses([
+      fauxAssistantMessage(fauxToolCall("echo", {}), { stopReason: "toolUse" }),
+      fauxAssistantMessage("done"),
+    ]);
+    await chat.send(mode);
+  }
+  assert.throws((): void => chat.permissions.setMode("invalid"), /permissions/);
+  assert.equal(chat.permissions.mode, "by-tool");
+  assert.equal(calls, 2);
+  assert.equal(prompts, 1);
+});
