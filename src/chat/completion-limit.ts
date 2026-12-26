@@ -1,4 +1,8 @@
-import type { AssistantMessage, AssistantMessageEvent } from "@earendil-works/pi-ai";
+import type {
+  AssistantMessage,
+  AssistantMessageEvent,
+  ClassifierResult,
+} from "@earendil-works/pi-ai";
 import type { Models } from "@earendil-works/pi-ai/models";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import { withClientIdentity } from "@earendil-works/pi-ai/utils/identity";
@@ -73,17 +77,20 @@ export function limitCompletions(models: Models, limit: number = 10): Models {
   wrapped.streamSimple = (
     ...args: Parameters<Models["streamSimple"]>
   ): AssistantMessageEventStream => new QueuedStream(start(args));
-  wrapped.completeSimple = async (
-    ...args: Parameters<Models["completeSimple"]>
-  ): Promise<AssistantMessage> => {
-    const signal = args[2]?.signal;
+  async function limited<T>(signal: AbortSignal | undefined, run: () => Promise<T>): Promise<T> {
     await acquire(signal);
     try {
       signal?.throwIfAborted();
-      return await models.completeSimple(...args);
+      return await run();
     } finally {
       release();
     }
-  };
+  }
+  wrapped.completeSimple = (
+    ...args: Parameters<Models["completeSimple"]>
+  ): Promise<AssistantMessage> =>
+    limited(args[2]?.signal, (): Promise<AssistantMessage> => models.completeSimple(...args));
+  wrapped.classify = (...args: Parameters<Models["classify"]>): Promise<ClassifierResult> =>
+    limited(args[2]?.signal, (): Promise<ClassifierResult> => models.classify(...args));
   return wrapped;
 }

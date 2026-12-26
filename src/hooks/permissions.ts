@@ -1,11 +1,14 @@
 import { realpathSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
+import type { Context } from "@earendil-works/chord/context";
 import { copyJson } from "@earendil-works/chord/json";
-import type { ToolHooks } from "@earendil-works/pi-durable";
+import type { HookApi, JsonObject, ToolHookCall } from "@earendil-works/pi-durable";
 import type { Approvals } from "./approvals.ts";
 import { canonicalPath } from "./canonical-path.ts";
 import { blanketModes, defaultPolicy, type Policy, permissionModes, policyRule } from "./policy.ts";
 import { SessionGrants, type Target } from "./session-grants.ts";
+
+type Decision = { block: string } | { arguments: JsonObject; intelligentlyApproved?: true };
 
 export class Permissions implements Approvals {
   private readonly base: string;
@@ -14,6 +17,7 @@ export class Permissions implements Approvals {
   private grants = new SessionGrants();
   private readonly pending = new Map<string, Promise<void>>();
   prompt: Approvals["prompt"];
+  review?: (call: ToolHookCall, api: HookApi, ctx: Context) => Promise<boolean>;
   changed?: () => void;
 
   constructor(policy: Policy = defaultPolicy(), base: string = process.cwd()) {
@@ -55,7 +59,7 @@ export class Permissions implements Approvals {
     return { kind: outside ? "external" : "local", path: absolute };
   }
 
-  readonly beforeTool: ToolHooks["beforeTool"] = async (call, api, ctx) => {
+  async check(call: ToolHookCall, api: HookApi, ctx: Context): Promise<Decision> {
     const { name } = call;
     const blocked = { block: `Permission denied for ${name}.` };
     if (policyRule(this.policy, name) === "deny") return blocked;
@@ -98,6 +102,22 @@ export class Permissions implements Approvals {
     const pending = Promise.withResolvers<void>();
     this.pending.set(name, pending.promise);
     try {
+      const policy = this.policy;
+      if (policy.mode === "intelligent" && this.review) {
+        const lowRisk = await this.review(
+          { ...call, arguments: structuredClone(allowed.arguments) },
+          api,
+          ctx,
+        );
+        ctx.abortSignal?.throwIfAborted();
+        if (await pathsChanged()) return blocked;
+        ctx.abortSignal?.throwIfAborted();
+        const decision = this.grants.decide(name, target, policyRule(this.policy, name));
+        if (decision === "deny") return blocked;
+        if (decision === "allow") return allowed;
+        // A verdict applies only to this call under the policy that requested it.
+        if (lowRisk && this.policy === policy) return { ...allowed, intelligentlyApproved: true };
+      }
       const choice = await this.prompt?.(
         { ...call, arguments: structuredClone(allowed.arguments) },
         ctx.abortSignal,
@@ -119,5 +139,5 @@ export class Permissions implements Approvals {
       this.pending.delete(name);
       pending.resolve();
     }
-  };
+  }
 }

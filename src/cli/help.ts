@@ -19,8 +19,13 @@ Configuration (later settings override earlier ones)
 --[no-]notifications  enable or disable terminal notifications (default on)
 
 --max-concurrent-completions <count>  simultaneous model calls (default 10)
+--decision-model <provider/id>  review model for intelligent permissions
+  OpenAI and GitHub Copilot prompt for a decision model when omitted
+  ChatGPT sign-in uses subscription models. OpenAI API keys use the Decisions API.
 --permissions ${permissionModes.join(" | ")}
   default rules allow reads in the launch directory and questions, and ask otherwise
+  intelligent approves low-risk calls and asks otherwise
+  Durandal exits if the session provider cannot supply a decision model in intelligent mode
   explicit by-tool mode asks for any tool without a configured rule
   allow-from-base approves paths within the launch directory and asks otherwise
 --tool name=${toolRules.join("|")}  (repeat for by-tool)

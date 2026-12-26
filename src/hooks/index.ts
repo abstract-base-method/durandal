@@ -1,13 +1,14 @@
 import type { Models } from "@earendil-works/pi-ai/models";
 import { withClientIdentity } from "@earendil-works/pi-ai/utils/identity";
-import type { HookRegistration, ToolHooks } from "@earendil-works/pi-durable";
+import type { HookRegistration } from "@earendil-works/pi-durable";
 import { CompletionStream } from "./completion-stream.ts";
-import { defaults, registerHooks } from "./defaults.ts";
+import { defaults, registerHooks, type ToolTimeline } from "./defaults.ts";
 import type { ChatHooks } from "./handlers.ts";
 import { Permissions } from "./permissions.ts";
 import type { Policy } from "./policy.ts";
 
 export { defaultPolicy, permissionModes, toolRules } from "./policy.ts";
+export type { ToolTimeline };
 
 interface SessionHooks {
   models: Models;
@@ -19,7 +20,7 @@ export function createHooks(
   models: Models,
   policy?: Policy,
   handlers: ChatHooks = defaults,
-  timeline?: ToolHooks,
+  timeline?: ToolTimeline,
   base?: string,
   isDiscoveryTool?: (name: string) => boolean,
 ): SessionHooks {

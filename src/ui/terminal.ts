@@ -1,5 +1,5 @@
 import { ProcessTerminal, type TerminalColors } from "@earendil-works/pi-tui";
-import type { AgentView, Chat } from "../chat/session.ts";
+import { type AgentView, type Chat, DecisionModelError } from "../chat/session.ts";
 import type { Setting } from "../commands/index.ts";
 import { bindDialogs } from "./bind-dialogs.ts";
 import { bindInput } from "./bind-input.ts";
@@ -49,6 +49,10 @@ export async function runChat(
   const screen = new Screen(tui, chat.session, chat.permissions.mode);
   screen.composer.shade = tui.panel;
   const exit = Promise.withResolvers<void>();
+  function settingFailed(error: unknown): void {
+    if (error instanceof DecisionModelError) exit.reject(error);
+    else screen.warn(error);
+  }
 
   async function connect(query: string): Promise<void> {
     const provider = await login(tui, models, query);
@@ -70,6 +74,7 @@ export async function runChat(
         break;
       case "permissions":
         chat.permissions.setMode(value);
+        if (value === "intelligent" && !chat.decisionModel) await chat.decisionSelection.ensure();
         break;
     }
     screen.notice = "";
@@ -79,6 +84,7 @@ export async function runChat(
   using status = new TerminalStatus(tui.terminal, notifications);
   using bindings = new DisposableStack();
   bindings.defer(bindDialogs(tui, chat, status));
+  await chat.decisionSelection.ensure();
   const turns = await createTurnQueue(tui, screen, chat, status, exit.reject);
   bindings.defer(turns.close);
   const unbindInput = bindInput(tui, screen, {
@@ -92,10 +98,10 @@ export async function runChat(
       return chat.catalog;
     },
     choose(kind: Setting, value: string): void {
-      changeSetting(kind, value).catch(screen.warn);
+      changeSetting(kind, value).catch(settingFailed);
     },
     login(query: string): void {
-      connect(query).catch(screen.warn);
+      connect(query).catch(settingFailed);
     },
     agents: (selected: string): Promise<AgentView> => chat.agents(selected),
     quit: (): void => exit.resolve(),

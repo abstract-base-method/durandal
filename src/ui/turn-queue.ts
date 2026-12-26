@@ -1,6 +1,6 @@
 import type { TuiAltScreen } from "@earendil-works/pi-tui";
 import type { Line } from "../chat/line.ts";
-import type { Chat, Prompt } from "../chat/session.ts";
+import { type Chat, DecisionModelError, type Prompt } from "../chat/session.ts";
 import { setupHint } from "../chat/setup-hint.ts";
 import type { Screen } from "./screen.ts";
 import type { TerminalStatus } from "./terminal-status.ts";
@@ -71,6 +71,7 @@ export async function createTurnQueue(
     try {
       await execute(work);
     } catch (error) {
+      if (error instanceof DecisionModelError) throw error;
       failed = true;
       screen.warn(error);
     } finally {

@@ -8,6 +8,10 @@
 ## Run durandal --list to see available models.
 # model = "openai/gpt-4.1-mini"
 
+## Optional review model for intelligent permissions. OpenAI and GitHub Copilot
+## prompt when omitted. ChatGPT sign-in uses your subscription for reviews.
+# decisionModel = "openai/gpt-6-luna"
+
 ## By default, each launch starts a new session with a generated name.
 ## Set a name to create or resume a session in this project.
 ## Use 1–64 ASCII letters, digits, underscores or hyphens.
@@ -34,6 +38,7 @@
 
 ## Tool permission modes
 ##   "ask"              Ask before running a tool.
+##   "intelligent"      Approve low-risk calls and ask otherwise. Requires a decision model.
 ##   "allow-from-base"  Allow paths within the launch directory and ask otherwise.
 ##   "deny-all"         Block all tools.
 ##   "allow-all"        Allow all tools without asking.

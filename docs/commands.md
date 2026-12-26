@@ -58,6 +58,7 @@ durandal --session retry-fix --permissions ask
 | `--list`                               | List available models.                                                                                                           |
 | `-m`, `--model <provider/id>`          | Start with a model from `durandal --list`.                                                                                       |
 | `-s`, `--session <name>`               | Start or resume a named session.                                                                                                 |
+| `--decision-model <provider/id>`       | Set the review model for [intelligent permissions](hooks.md#intelligent-permissions) and skip the picker.                        |
 | `--permissions <mode>`                 | Set the launch permission mode. The default is `by-tool`.                                                                        |
 | `--tool <name>=<rule>`                 | Set a rule for one tool in `by-tool` mode. Repeat for additional tools. See [tool access rules](hooks.md#configure-tool-access). |
 | `--max-concurrent-completions <count>` | Limit simultaneous model calls. Use a positive integer (default `10`).                                                           |

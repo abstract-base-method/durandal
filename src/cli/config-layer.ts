@@ -35,6 +35,7 @@ const customTheme = obj({
 });
 
 const schema = obj({
+  decisionModel: opt(str({ pattern: "^\\S+$" })),
   model: opt(str({ pattern: "^[^/\\s]+/\\S+$" })),
   session: opt(str({ pattern: sessionNamePattern.source })),
   theme: opt(str({ minLength: 1 })),

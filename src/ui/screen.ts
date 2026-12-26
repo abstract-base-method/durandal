@@ -24,6 +24,8 @@ export class Screen {
   private filePickerVisible = false;
   private session: string;
   model: string | undefined;
+  decisionModel: string | undefined;
+  private decisionSource: string | undefined;
   notice = "";
   help = false;
   turn: { started: number; reviewing: boolean; pending: readonly Prompt[] } | undefined;
@@ -53,11 +55,12 @@ export class Screen {
         const model = this.model
           ? accent(truncateToWidth(clean(this.model), available))
           : dim("No model selected");
-        return [
-          truncateToWidth(`${title}${model}${suffix}`, width),
-          style.rule("─".repeat(width)),
-          "",
-        ];
+        const first = truncateToWidth(`${title}${model}${suffix}`, width);
+        const rule = style.rule("─".repeat(width));
+        if (!this.decisionModel) return [first, rule, ""];
+        const source = this.decisionSource ? dim(` · ${this.decisionSource}`) : "";
+        const decision = dim(" Decision model · ") + accent(clean(this.decisionModel)) + source;
+        return [first, truncateToWidth(decision, width), rule];
       },
       invalidate: (): void => {},
     };
@@ -82,6 +85,8 @@ export class Screen {
   syncSettings(chat: Chat): void {
     this.session = chat.session;
     this.model = chat.model;
+    this.decisionModel = chat.decisionModel;
+    this.decisionSource = chat.decisionSelection.source;
     this.mode = chat.permissions.mode;
     this.effort = chat.effort;
     this.queued = chat.queued;

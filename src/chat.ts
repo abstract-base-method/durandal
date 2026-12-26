@@ -31,12 +31,16 @@ export async function openChat(
       return store?.exists() ? store.name : undefined;
     },
     permissions: runtime.permissions,
+    decisionSelection: runtime.decision,
     questions: runtime.questions,
     get catalog(): string[] {
       return selection.names;
     },
     get model(): string | undefined {
       return selection.name;
+    },
+    get decisionModel(): string | undefined {
+      return runtime.decision.name;
     },
     get effort(): ModelThinkingLevel {
       return selection.current?.thinkingLevel ?? "off";

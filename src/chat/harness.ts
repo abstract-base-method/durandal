@@ -9,21 +9,25 @@ import {
   withDiscovery,
 } from "@durandal/tools";
 import type { Questions } from "@durandal/tools/questions";
-import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
+import { type Context, BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import type { Models } from "@earendil-works/pi-ai/models";
 import {
   type Conversation,
   createRegistry,
   defineExtension,
   Harness,
+  type HookApi,
   type Storage,
+  type ToolHookCall,
   type ToolRegistration,
 } from "@earendil-works/pi-durable";
 import { agentTask } from "./agent-task.ts";
 import { Agents } from "./agents.ts";
 import { limitCompletions } from "./completion-limit.ts";
+import { DecisionModel } from "./decision-model.ts";
 import { developer } from "./instructions.ts";
 import type { ChatOptions } from "./options.ts";
+import { reviewPermission } from "./permission-review.ts";
 import { Timeline } from "./timeline.ts";
 
 export interface ActiveSession {
@@ -33,6 +37,7 @@ export interface ActiveSession {
 }
 
 export interface Runtime {
+  decision: DecisionModel;
   permissions: Approvals;
   questions: Questions;
   timeline: Timeline;
@@ -54,6 +59,31 @@ export async function createRuntime(
     base,
     isDiscoveryTool,
   );
+  const decision = new DecisionModel(
+    models,
+    (): boolean => permissions.mode === "intelligent",
+    options.decisionModel,
+  );
+  permissions.review = async (
+    call: ToolHookCall,
+    api: HookApi,
+    context: Context,
+  ): Promise<boolean> => {
+    const { root } = timeline;
+    if (!root) throw new Error("No active session.");
+    try {
+      return await reviewPermission(await decision.require(), root, base, call, api, context);
+    } catch {
+      context.abortSignal?.throwIfAborted();
+      if (permissions.mode !== "intelligent") return false;
+      const failure = decision.fail(
+        `Intelligent permissions could not use decision model ${decision.name}. Check provider access or use --permissions ask.`,
+      );
+      // Pi converts a thrown hook error to a tool result. Stop the whole run instead.
+      void root.abort(ctx).catch((): void => {});
+      throw failure;
+    }
+  };
   const questions: Questions = { prompt: undefined };
   let agents: Agents | undefined;
   const transit: Transit = async (...args) => {
@@ -81,14 +111,19 @@ export async function createRuntime(
     );
   }
   register();
-  permissions.changed = register;
+  permissions.changed = (): void => {
+    decision.validate();
+    register();
+  };
   return {
+    decision,
     permissions,
     questions,
     timeline,
     resetSession(): void {
       agents = undefined;
       delete timeline.root;
+      decision.reset();
       permissions.resetSession();
     },
     async open(storage: Storage): Promise<ActiveSession> {

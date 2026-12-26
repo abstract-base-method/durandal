@@ -53,6 +53,7 @@ export class ChatConversation {
     try {
       const selection = await ModelSelection.load(
         models,
+        runtime.decision,
         options,
         await session?.root.agent(ctx),
         store,

@@ -17,7 +17,8 @@ function preview(text: string, width: number): string {
 
 export function toolRows(line: ToolLine, width: number, expanded: boolean): string[] {
   const { agent, name, args, text, status, order } = line;
-  const heading = ` ${expanded ? "▾" : "▸"} #${order} ${agent} · ${name} ${status}`;
+  const approval = line.intelligentlyApproved ? " · intelligently approved" : "";
+  const heading = ` ${expanded ? "▾" : "▸"} #${order} ${agent} · ${name} ${status}${approval}`;
   if (!expanded) {
     const available = width - visibleWidth(heading) - 4;
     const inputs = preview(JSON.stringify(args), Math.floor(available / 2));

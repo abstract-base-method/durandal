@@ -17,6 +17,7 @@ const effort = {
 
 const permissions = {
   ask: "Ask before using tools",
+  intelligent: "Approve low-risk calls. Requires a decision model",
   "allow-from-base": "Allow local paths and ask otherwise",
   "deny-all": "Block every tool call",
   "allow-all": "Allow all tools, including writes anywhere",

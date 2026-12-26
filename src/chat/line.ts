@@ -3,6 +3,7 @@ import type { JsonValue } from "@earendil-works/chord/json";
 export interface ToolLine {
   role: "tool";
   order: number;
+  intelligentlyApproved?: true;
   group?: number;
   agent: string;
   name: string;

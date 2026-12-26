@@ -15,6 +15,7 @@ import type { Chat } from "../src/chat/session.ts";
 import { openChat } from "../src/chat.ts";
 import { runChat } from "../src/ui/terminal.ts";
 import { ThemedTui } from "../src/ui/theme/themed-tui.ts";
+import { fauxUse, withClassifier } from "./faux-models.ts";
 import { VirtualTerminal } from "./virtual-terminal.ts";
 
 interface TerminalSession {
@@ -29,6 +30,7 @@ async function startTerminal(
   t: TestContext,
   provider: Parameters<ModelRuntime["registerNativeProvider"]>[0],
   model?: string,
+  startIntelligent: boolean = false,
 ): Promise<TerminalSession> {
   const runtime = await ModelRuntime.create({
     credentials: new InMemoryCredentialStore(),
@@ -36,7 +38,10 @@ async function startTerminal(
     refreshOnCreate: false,
   });
   runtime.registerNativeProvider(provider);
-  const chat = await openChat(new MemoryStorage(), runtime, { model });
+  const chat = await openChat(new MemoryStorage(), runtime, {
+    model,
+    ...(startIntelligent && { permissions: { mode: "intelligent" } }),
+  });
   const terminal = new VirtualTerminal();
   const tui = new ThemedTui(terminal, undefined);
   tui.start();
@@ -58,6 +63,10 @@ async function startTerminal(
   await setImmediate();
   await t.waitFor((): void => {
     const view = frame();
+    if (startIntelligent) {
+      assert.match(view, /Select decision model/);
+      return;
+    }
     assert.match(view, /Ask anything/);
     if (chat.model) assert.doesNotMatch(view, /No model selected/);
     assert.doesNotMatch(view, /Working/);
@@ -209,6 +218,91 @@ test("login selects a new model, completes a reviewed goal and resets the chat",
     const view = frame();
     assert.match(view, /After switch/);
     assert.doesNotMatch(view, /Working/);
+  });
+  submit("/quit");
+  await running;
+});
+
+test("intelligent mode shows the decision model, hides it on mode changes and exits on provider failure", {
+  timeout: 5000,
+}, async (t: TestContext): Promise<void> => {
+  const faux = fauxProvider({
+    provider: "local",
+    models: [{ id: "chat" }],
+    tokensPerSecond: 100000,
+  });
+  const provider = withClassifier(faux, async (): Promise<never> => {
+    throw new Error("unavailable");
+  });
+  const { frame, submit, running } = await startTerminal(t, provider, "local/chat");
+  assert.doesNotMatch(frame(), /Decision model/);
+  submit("/permissions intelligent");
+  assert.match(frame(), /intelligent.*local\/chat.*\n.*Decision model · local\/decision/);
+  submit("/permissions ask");
+  assert.doesNotMatch(frame(), /Decision model/);
+  submit("/permissions intelligent");
+  faux.setResponses([
+    fauxAssistantMessage(fauxUse("read_file", { path: "note" }), { stopReason: "toolUse" }),
+  ]);
+  submit("read note");
+  await assert.rejects(running, /could not use decision model local\/decision/);
+});
+
+test("enabling intelligent permissions without a classifier exits the terminal", {
+  timeout: 5000,
+}, async (t: TestContext): Promise<void> => {
+  const faux = fauxProvider({ provider: "local", models: [{ id: "chat" }] });
+  const { submit, running } = await startTerminal(t, faux.provider, "local/chat");
+  submit("/permissions intelligent");
+  await assert.rejects(running, /decision model from local/);
+});
+
+test("Copilot decision picker confirms a model even with one option and exits on cancellation", {
+  timeout: 5000,
+}, async (t: TestContext): Promise<void> => {
+  const faux = fauxProvider({ provider: "github-copilot", models: [{ id: "chat" }] });
+  const provider = withClassifier(
+    faux,
+    async (): Promise<never> => assert.fail("Unexpected review"),
+  );
+  const { frame, submit, running, terminal, chat } = await startTerminal(
+    t,
+    provider,
+    "github-copilot/chat",
+  );
+  submit("/permissions intelligent");
+  await t.waitFor((): void => assert.match(frame(), /Select decision model · GitHub Copilot/));
+  assert.match(frame(), /github-copilot\/decision/);
+  assert.equal(chat.decisionModel, undefined);
+  terminal.input("\r");
+  await t.waitFor((): void => assert.match(frame(), /Decision model · github-copilot\/decision/));
+  submit("/new");
+  await t.waitFor((): void => assert.equal(chat.permissions.mode, "by-tool"));
+  submit("/permissions intelligent");
+  await t.waitFor((): void => assert.match(frame(), /Select decision model/));
+  terminal.input("\x1b");
+  await assert.rejects(running, /require a decision model selection/);
+});
+
+test("intelligent launch waits for a decision model selection before resuming", {
+  timeout: 5000,
+}, async (t: TestContext): Promise<void> => {
+  const faux = fauxProvider({ provider: "github-copilot", models: [{ id: "chat" }] });
+  const provider = withClassifier(
+    faux,
+    async (): Promise<never> => assert.fail("Unexpected review"),
+  );
+  const { frame, submit, running, terminal, chat } = await startTerminal(
+    t,
+    provider,
+    "github-copilot/chat",
+    true,
+  );
+  assert.equal(chat.decisionModel, undefined);
+  terminal.input("\r");
+  await t.waitFor((): void => {
+    assert.match(frame(), /Decision model · github-copilot\/decision/);
+    assert.doesNotMatch(frame(), /Working/);
   });
   submit("/quit");
   await running;
