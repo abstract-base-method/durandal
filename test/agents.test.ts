@@ -7,17 +7,16 @@ import {
   contentText,
   type FauxResponseFactory,
   fauxAssistantMessage,
-  fauxToolCall,
   type TranscriptContext,
 } from "@earendil-works/pi-ai";
 import { type ConversationId, MemoryStorage, type ToolHookCall } from "@earendil-works/pi-durable";
 import type { AgentMessage, Line, ToolLine } from "../src/chat/line.ts";
 import { openChat } from "../src/chat.ts";
-import { fauxModels } from "./faux-models.ts";
+import { fauxModels, fauxUse } from "./faux-models.ts";
 
 function spawn(task: string, model?: string): AssistantMessage {
   return fauxAssistantMessage(
-    fauxToolCall("subagent", { action: "spawn", task, ...(model && { model }) }),
+    fauxUse("subagent", { action: "spawn", task, ...(model && { model }) }),
     { stopReason: "toolUse" },
   );
 }
@@ -93,8 +92,8 @@ test("parallel peers keep running during questions and route direct and broadcas
     if (name === "go" && !tools)
       return fauxAssistantMessage(
         ["B", "C", "A"].map(
-          (task: string): ReturnType<typeof fauxToolCall> =>
-            fauxToolCall("subagent", { action: "launch", task }),
+          (task: string): ReturnType<typeof fauxUse> =>
+            fauxUse("subagent", { action: "launch", task }),
         ),
         { stopReason: "toolUse" },
       );
@@ -102,19 +101,19 @@ test("parallel peers keep running during questions and route direct and broadcas
       await ready.promise;
       return fauxAssistantMessage(
         [
-          fauxToolCall("subagent", {
+          fauxUse("subagent", {
             action: "direct",
             to: recipients.get("B") ?? "",
             message: "private-value",
           }),
-          fauxToolCall("subagent", { action: "broadcast", message: "shared-value" }),
+          fauxUse("subagent", { action: "broadcast", message: "shared-value" }),
         ],
         { stopReason: "toolUse" },
       );
     }
     if ((name === "B" || name === "C") && !tools)
       return fauxAssistantMessage(
-        fauxToolCall("question", { questions: [{ type: "boolean", question: name }] }),
+        fauxUse("question", { questions: [{ type: "boolean", question: name }] }),
         { stopReason: "toolUse" },
       );
     if (name === "A") delivered.resolve();
@@ -171,10 +170,10 @@ test("parallel children respect the completion cap, reject unavailable models an
   faux.setResponses([
     fauxAssistantMessage(
       [
-        fauxToolCall("subagent", { action: "launch", task: "a" }),
-        fauxToolCall("subagent", { action: "launch", task: "b" }),
-        fauxToolCall("subagent", { action: "spawn", task: "c" }),
-        fauxToolCall("subagent", { action: "spawn", task: "bad", model: "other/no" }),
+        fauxUse("subagent", { action: "launch", task: "a" }),
+        fauxUse("subagent", { action: "launch", task: "b" }),
+        fauxUse("subagent", { action: "spawn", task: "c" }),
+        fauxUse("subagent", { action: "spawn", task: "bad", model: "other/no" }),
       ],
       { stopReason: "toolUse" },
     ),
@@ -225,7 +224,7 @@ test("aborting the root interrupts a child waiting on the user, and releases the
   faux.setResponses([
     spawn("child"),
     fauxAssistantMessage(
-      fauxToolCall("question", { questions: [{ type: "text", question: "Details?" }] }),
+      fauxUse("question", { questions: [{ type: "text", question: "Details?" }] }),
       { stopReason: "toolUse" },
     ),
     fauxAssistantMessage("recovered"),
@@ -262,14 +261,14 @@ test("one session denial handles overlapping requests across agents", {
     requested.resolve();
     return deny.promise;
   };
-  const call = fauxAssistantMessage(fauxToolCall("read_file", { path: "test.txt" }), {
+  const call = fauxAssistantMessage(fauxUse("read_file", { path: "test.txt" }), {
     stopReason: "toolUse",
   });
   faux.setResponses([
     fauxAssistantMessage(
       [
-        fauxToolCall("subagent", { action: "launch", task: "a" }),
-        fauxToolCall("subagent", { action: "spawn", task: "b" }),
+        fauxUse("subagent", { action: "launch", task: "a" }),
+        fauxUse("subagent", { action: "spawn", task: "b" }),
       ],
       { stopReason: "toolUse" },
     ),
@@ -326,8 +325,8 @@ test("a parent can launch, message and join a child while the child waits for th
     await waiting.promise;
     return [{ answer: true }];
   };
-  const call = (args: Parameters<typeof fauxToolCall>[1]): AssistantMessage =>
-    fauxAssistantMessage(fauxToolCall("subagent", args), { stopReason: "toolUse" });
+  const call = (args: Parameters<typeof fauxUse>[1]): AssistantMessage =>
+    fauxAssistantMessage(fauxUse("subagent", args), { stopReason: "toolUse" });
   const respond: FauxResponseFactory = async ({
     messages,
   }: TranscriptContext): Promise<AssistantMessage> => {
@@ -340,7 +339,7 @@ test("a parent can launch, message and join a child while the child waits for th
     if (child) {
       if (!count)
         return fauxAssistantMessage(
-          fauxToolCall("question", { questions: [{ type: "boolean", question: "Ready?" }] }),
+          fauxUse("question", { questions: [{ type: "boolean", question: "Ready?" }] }),
           { stopReason: "toolUse" },
         );
       seen = JSON.stringify(messages);

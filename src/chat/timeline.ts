@@ -71,6 +71,10 @@ export class Timeline {
     api: HookApi,
     result?: ToolExecutionResult,
   ): Promise<undefined> {
+    // Nested calls already have individual lines, with the approved arguments.
+    const { calls } = call.arguments;
+    if (call.name === "use" && Array.isArray(calls) && (!result || result.output?.length))
+      return undefined;
     const output = contentText(result?.output ?? []);
     const diagnostics = result?.diagnostics
       ?.map((diagnostic: ToolDiagnostic): string => diagnostic.message)
@@ -82,7 +86,7 @@ export class Timeline {
         : output || diagnostics || "";
     // The root sees mirrored child calls without the child's assistant entry.
     const live =
-      api.conversationId === this.root?.id || call.parent
+      api.conversationId === this.root?.id
         ? undefined
         : await api.snapshot(LiveDoc, api.conversationId, ctx);
     const data: ToolEvent = {

@@ -17,6 +17,7 @@ import { fauxModels } from "./faux-models.ts";
 
 interface ToolFixture {
   chat: Chat;
+  request(name: string, args: Parameters<typeof fauxToolCall>[1]): Promise<string>;
   invoke(name: string, args: Parameters<typeof fauxToolCall>[1]): Promise<string>;
 }
 
@@ -28,7 +29,7 @@ export async function toolFixture(
   const storage = project === undefined ? new MemoryStorage() : new SessionStore("tools", project);
   const chat = await openChat(storage, models, options);
   t.after((): Promise<void> => chat.close());
-  const invoke: ToolFixture["invoke"] = async (name, args) => {
+  const request: ToolFixture["request"] = async (name, args) => {
     let result = "";
     faux.appendResponses([
       fauxAssistantMessage(fauxToolCall(name, args), { stopReason: "toolUse" }),
@@ -43,5 +44,6 @@ export async function toolFixture(
     await chat.send("Run test");
     return result;
   };
-  return { chat, invoke };
+  const invoke: ToolFixture["invoke"] = (name, args) => request("use", { calls: [{ name, args }] });
+  return { chat, request, invoke };
 }

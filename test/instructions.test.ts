@@ -6,7 +6,6 @@ import { type TestContext, test } from "node:test";
 import {
   type AssistantMessage,
   fauxAssistantMessage,
-  fauxToolCall,
   type TranscriptContext,
 } from "@earendil-works/pi-ai";
 import type { ToolHookCall } from "@earendil-works/pi-durable";
@@ -15,7 +14,7 @@ import type { Line } from "../src/chat/line.ts";
 import { SessionStore } from "../src/chat/session-store.ts";
 import { openChat } from "../src/chat.ts";
 import { Transcript } from "../src/ui/transcript.ts";
-import { fauxModels } from "./faux-models.ts";
+import { fauxModels, fauxUse } from "./faux-models.ts";
 import { temporaryProject } from "./temporary-project.ts";
 
 function developer({ messages }: TranscriptContext): string | undefined {
@@ -113,11 +112,11 @@ test("file and range reads load directory instructions once, update them and res
   const range = { path: "src/code", startLine: 1, endLine: 1 };
   faux.setResponses([
     fauxAssistantMessage(
-      [fauxToolCall("read_file", { path: "original" }), fauxToolCall("read_content", range)],
+      [fauxUse("read_file", { path: "original" }), fauxUse("read_content", range)],
       { stopReason: "toolUse" },
     ),
     inspect,
-    fauxAssistantMessage(fauxToolCall("read_content", range), { stopReason: "toolUse" }),
+    fauxAssistantMessage(fauxUse("read_content", range), { stopReason: "toolUse" }),
     inspect,
     inspect,
   ]);
@@ -156,10 +155,10 @@ test("denied and failed reads, symlinks and ignored instruction files never inje
   faux.setResponses([
     fauxAssistantMessage(
       [
-        fauxToolCall("read_content", { path: "denied/code", startLine: 1, endLine: 1 }),
-        fauxToolCall("read_file", { path: "missing/code" }),
-        fauxToolCall("read_file", { path: "ignored/code" }),
-        fauxToolCall("read_file", { path: "link/code" }),
+        fauxUse("read_content", { path: "denied/code", startLine: 1, endLine: 1 }),
+        fauxUse("read_file", { path: "missing/code" }),
+        fauxUse("read_file", { path: "ignored/code" }),
+        fauxUse("read_file", { path: "link/code" }),
       ],
       { stopReason: "toolUse" },
     ),
@@ -187,12 +186,12 @@ test("a child's reads annotate both timelines and update only its own model cont
   t.after((): Promise<void> => chat.close());
   const prompts: (string | undefined)[] = [];
   faux.setResponses([
-    fauxAssistantMessage(fauxToolCall("subagent", { action: "spawn", task: "child" }), {
+    fauxAssistantMessage(fauxUse("subagent", { action: "spawn", task: "child" }), {
       stopReason: "toolUse",
     }),
     (context: TranscriptContext): AssistantMessage => {
       prompts.push(developer(context));
-      return fauxAssistantMessage(fauxToolCall("read_file", { path: "sub/file" }), {
+      return fauxAssistantMessage(fauxUse("read_file", { path: "sub/file" }), {
         stopReason: "toolUse",
       });
     },
@@ -228,7 +227,7 @@ test("goal reviewer sees project and directory guidance and tool evidence after 
   let guidance: string | undefined;
   let evidence = "";
   faux.setResponses([
-    fauxAssistantMessage(fauxToolCall("read_file", { path: "src/code" }), {
+    fauxAssistantMessage(fauxUse("read_file", { path: "src/code" }), {
       stopReason: "toolUse",
     }),
     fauxAssistantMessage("Read the file"),

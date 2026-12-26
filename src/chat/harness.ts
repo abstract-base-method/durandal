@@ -1,6 +1,13 @@
 import { createHooks } from "@durandal/hooks";
 import type { Approvals } from "@durandal/hooks/approvals";
-import { agentInstructions, createTools, discoverTools, type Transit } from "@durandal/tools";
+import {
+  agentInstructions,
+  createTools,
+  discoverTools,
+  isDiscoveryTool,
+  type Transit,
+  withDiscovery,
+} from "@durandal/tools";
 import type { Questions } from "@durandal/tools/questions";
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import type { Models } from "@earendil-works/pi-ai/models";
@@ -45,6 +52,7 @@ export async function createRuntime(
     options.hooks,
     timeline.hooks,
     base,
+    isDiscoveryTool,
   );
   const questions: Questions = { prompt: undefined };
   let agents: Agents | undefined;
@@ -62,7 +70,10 @@ export async function createRuntime(
     registry.install(
       defineExtension({
         name: "durandal",
-        tools: tools.filter((tool: ToolRegistration): boolean => enabled(tool.name)),
+        tools:
+          permissions.mode === "deny-all"
+            ? []
+            : withDiscovery(tools.filter((tool: ToolRegistration): boolean => enabled(tool.name))),
         tasks: [agentTask],
         sections: [developer],
         hooks: registrations,

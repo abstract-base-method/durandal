@@ -39,4 +39,6 @@ Agents share [session grants](hooks.md#session-grants) and a [file writer](../sr
 
 The harness composes `@durandal/tools` and `@durandal/hooks`. Neither workspace imports the other. The [tool registry](../src/tools/index.ts) supplies services to each tool. The [hook registry](../src/hooks/defaults.ts) attaches handlers to generation and tool tasks.
 
-Embedded callers can supply `ChatOptions.tools` to replace the built-in tool set. With the default set, omit `discoverTools` to skip external runtime probes. The terminal enables discovery when it opens a chat.
+Embedded callers can supply `ChatOptions.tools` to replace the built-in catalog. The model sees only the [discovery interface](tools.md#discover-and-use-tools). Its names (`list`, `search`, `use`) are reserved. Catalog tools must allow nested calls; a registration restricted to `callers: ["model"]` is not exposed. `use` dispatches through Pi's `executeTool` rather than calling a registration directly, so each operation gets its own validation, hooks, permission check, and timeline entry.
+
+With the default catalog, `discoverTools` controls only the startup probes for external runtimes, not the model-facing interface. The terminal enables those probes when it opens a chat.

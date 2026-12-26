@@ -10,7 +10,7 @@ import {
 } from "@earendil-works/pi-ai";
 import { openChat } from "../src/chat.ts";
 import { openSession } from "../src/cli/open-session.ts";
-import { fauxModels } from "./faux-models.ts";
+import { fauxModels, fauxUse } from "./faux-models.ts";
 import { temporaryProject } from "./temporary-project.ts";
 
 test("SQLite persists separate named chats including tools, skipping no-turn launches", async (t: TestContext): Promise<void> => {
@@ -101,8 +101,8 @@ test("resuming SQLite restores the agent hierarchy, child chat and direct messag
   const { storage } = await openSession("agents", await temporaryProject(t));
   const { models, faux } = fauxModels();
   const first = await openChat(storage, models, { permissions: { mode: "allow-all" } });
-  const tool = (args: Parameters<typeof fauxToolCall>[1]): AssistantMessage =>
-    fauxAssistantMessage(fauxToolCall("subagent", args), { stopReason: "toolUse" });
+  const tool = (args: Parameters<typeof fauxUse>[1]): AssistantMessage =>
+    fauxAssistantMessage(fauxUse("subagent", args), { stopReason: "toolUse" });
   faux.setResponses([
     tool({ action: "spawn", task: "investigate" }),
     tool({ action: "direct", to: "root", message: "an update" }),

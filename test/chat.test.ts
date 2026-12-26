@@ -8,7 +8,6 @@ import {
   fauxAssistantMessage,
   fauxText,
   fauxThinking,
-  fauxToolCall,
   type Message,
   type MutableModels,
   type TranscriptContext,
@@ -19,7 +18,7 @@ import type { Line, ToolLine } from "../src/chat/line.ts";
 import { SessionStore } from "../src/chat/session-store.ts";
 import { openChat } from "../src/chat.ts";
 import { containerFixture } from "./container-fixture.ts";
-import { fauxModels } from "./faux-models.ts";
+import { fauxModels, fauxUse } from "./faux-models.ts";
 import { temporaryProject } from "./temporary-project.ts";
 
 function setup(speed: number = 10000): {
@@ -80,7 +79,7 @@ test("provider errors are surfaced without ending the conversation", async (t: T
   assert.equal((await chat.history()).at(-1)?.text, "Recovered");
 });
 
-test("chat streams only visible text and offers the built-in tools", async (t: TestContext): Promise<void> => {
+test("chat streams only visible text and offers only discovery tools even with containers", async (t: TestContext): Promise<void> => {
   const runtime = await containerFixture(t);
   await runtime.install("docker");
   const { models, faux, name } = setup(60);
@@ -104,22 +103,7 @@ test("chat streams only visible text and offers the built-in tools", async (t: T
   });
   await chat.send("Hello");
   unsubscribe();
-  assert.deepEqual(tools.sort(), [
-    "create_directory",
-    "exec_container",
-    "extract_container_files",
-    "launch_container",
-    "list_containers",
-    "list_directory",
-    "question",
-    "read_content",
-    "read_file",
-    "search_directory",
-    "stop_container",
-    "subagent",
-    "write_content",
-    "write_file",
-  ]);
+  assert.deepEqual(tools.sort(), ["list", "search", "use"]);
   assert.ok(snapshots.some((s: string): boolean => s.length > 0 && s.length < answer.length));
   assert.ok(snapshots.every((s: string): boolean => answer.startsWith(s)));
   assert.deepEqual(await chat.history(), [
@@ -197,7 +181,7 @@ test("interrupting a response returns control to the chat", {
 
 test("consecutive tool-only replies have distinct groups", async (t: TestContext): Promise<void> => {
   const { models, faux } = setup();
-  const call = (): ReturnType<typeof fauxToolCall> => fauxToolCall("subagent", { action: "list" });
+  const call = (): ReturnType<typeof fauxUse> => fauxUse("subagent", { action: "list" });
   faux.setResponses([
     fauxAssistantMessage([call(), call()], { stopReason: "toolUse" }),
     fauxAssistantMessage([call(), call()], { stopReason: "toolUse" }),

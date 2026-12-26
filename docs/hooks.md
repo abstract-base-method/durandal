@@ -37,7 +37,7 @@ Durandal resolves the top-level `path` and host mount sources before it displays
 
 ## Hook execution order
 
-The [hook registry](../src/hooks/defaults.ts) installs optional handlers from `ChatOptions.hooks` alongside the permission and timeline hooks. The diagram shows a model response that requests one tool call.
+The [hook registry](../src/hooks/defaults.ts) installs optional handlers from `ChatOptions.hooks` alongside the permission and timeline hooks. `preCompletion` sees the model's `list`, `search`, and `use` requests. `preTool`, approval prompts, and `postTool` apply to the underlying calls, not the discovery wrappers. For example, a script that reads two files produces two `read_file` calls. The diagram shows the sequence for one such call.
 
 ```mermaid
 sequenceDiagram

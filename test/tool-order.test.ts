@@ -6,18 +6,17 @@ import {
   type AssistantMessage,
   contentText,
   fauxAssistantMessage,
-  fauxToolCall,
   type TranscriptContext,
 } from "@earendil-works/pi-ai";
 import { MemoryStorage, type ToolHookCall } from "@earendil-works/pi-durable";
 import { compile, obj, str } from "@earendil-works/pi-schema";
 import type { Line, ToolLine } from "../src/chat/line.ts";
 import { openChat } from "../src/chat.ts";
-import { fauxModels } from "./faux-models.ts";
+import { fauxModels, fauxUse } from "./faux-models.ts";
 import { temporaryProject } from "./temporary-project.ts";
 
-function edit(path: string, line: number, content: string): ReturnType<typeof fauxToolCall> {
-  return fauxToolCall("write_content", { path, startLine: line, endLine: line, content });
+function edit(path: string, line: number, content: string): ReturnType<typeof fauxUse> {
+  return fauxUse("write_content", { path, startLine: line, endLine: line, content });
 }
 
 test("a tool round finishes each call before the next, including after a failed edit", async (t: TestContext): Promise<void> => {
@@ -43,7 +42,7 @@ test("a tool round finishes each call before the next, including after a failed 
         edit(path, 1, "ONE"),
         edit(path, 3, "invalid"),
         edit(path, 2, "TWO"),
-        fauxToolCall("read_file", { path }),
+        fauxUse("read_file", { path }),
       ],
       { stopReason: "toolUse" },
     ),
@@ -102,10 +101,10 @@ test("concurrent agents keep both range edits to one file", {
       if (message.role === "toolResult") results.push(contentText(message.content));
     }
     if (task === "team" && results.length === 2) {
-      const waits = results.map((result: string): ReturnType<typeof fauxToolCall> => {
+      const waits = results.map((result: string): ReturnType<typeof fauxUse> => {
         const child: unknown = JSON.parse(result);
         assert.ok(launched.check(child));
-        return fauxToolCall("subagent", { action: "wait", to: child.id });
+        return fauxUse("subagent", { action: "wait", to: child.id });
       });
       return fauxAssistantMessage(waits, { stopReason: "toolUse" });
     }
@@ -116,8 +115,8 @@ test("concurrent agents keep both range edits to one file", {
     if (task === "team")
       return fauxAssistantMessage(
         [
-          fauxToolCall("subagent", { action: "launch", task: "ONE" }),
-          fauxToolCall("subagent", { action: "launch", task: "TWO" }),
+          fauxUse("subagent", { action: "launch", task: "ONE" }),
+          fauxUse("subagent", { action: "launch", task: "TWO" }),
         ],
         { stopReason: "toolUse" },
       );

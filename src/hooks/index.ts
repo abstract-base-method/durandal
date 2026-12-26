@@ -21,10 +21,11 @@ export function createHooks(
   handlers: ChatHooks = defaults,
   timeline?: ToolHooks,
   base?: string,
+  isDiscoveryTool?: (name: string) => boolean,
 ): SessionHooks {
   const permissions = new Permissions(policy, base);
   const { preCompletion } = handlers;
-  const registrations = registerHooks(handlers, permissions, timeline);
+  const registrations = registerHooks(handlers, permissions, timeline, isDiscoveryTool);
   if (!preCompletion) return { models, permissions, registrations };
   // Use a forwarding Models instance so the shared provider collection stays untouched.
   const wrapped = withClientIdentity(models, {});
