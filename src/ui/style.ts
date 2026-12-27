@@ -27,7 +27,16 @@ function choice(label: string, selected: boolean): string {
 function clean(text: string): string {
   return stripTerminalSequences(text).split("\n").map(replaceControlCharacters).join("\n");
 }
+
+function singleLine(text: string): string {
+  return clean(text)
+    .replace(/\p{Bidi_Control}/gu, "")
+    .replace(/\s+/gu, " ")
+    .trim();
+}
+
 export const style = {
+  singleLine,
   accent,
   bold,
   clean,

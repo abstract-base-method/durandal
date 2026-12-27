@@ -246,7 +246,16 @@ test("goal reviewer sees project and directory guidance and tool evidence after 
   }
   const resumed = await openChat(storage, models);
   t.after((): Promise<void> => resumed.close());
-  assert.equal((await resumed.history()).at(-1)?.text, "Read the file");
+  const history = await resumed.history();
+  assert.equal(history.at(-1)?.text, "Read the file");
+  assert.deepEqual(
+    history.find((line: Line): boolean => line.role === "user"),
+    {
+      role: "user",
+      text: "Read the file",
+      goal: "start",
+    },
+  );
   const reviewer = (await resumed.agents("root")).nodes[1];
   assert.ok(reviewer);
   assert.equal((await resumed.agents(reviewer.name)).lines.at(-1)?.text, '{"status":"complete"}');

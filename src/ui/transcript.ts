@@ -12,7 +12,8 @@ import { style } from "./style.ts";
 import { toolRows } from "./tool-line.ts";
 
 const { clean, dim } = style;
-type Section = { render: (width: number) => string[] } | { tools: ToolLine[] };
+type Section =
+  { render: (width: number) => string[]; boundary?: "start" | "end" } | { tools: ToolLine[] };
 
 interface ToolTurn {
   first: number;
@@ -67,7 +68,12 @@ export class Transcript implements Component {
     const groups = new Map<number, ToolLine[]>();
     for (const line of lines) {
       if (line.role !== "tool") {
-        this.messages.push({ render: message(line) });
+        if (line.role === "user" && line.goal !== "steer") {
+          this.messages.push({
+            render: message(line),
+            boundary: line.goal === "start" ? "start" : "end",
+          });
+        } else this.messages.push({ render: message(line) });
         continue;
       }
       this.count++;
@@ -120,11 +126,31 @@ export class Transcript implements Component {
   }
 
   render(width: number): string[] {
-    const inner = Math.max(1, width - 4);
     const rows: string[] = [];
+    let inner = Math.max(1, width - 4);
+    let frame: number | undefined;
+    // Reserve the heading before computing tool hit targets. Adding the sides
+    // in place keeps mouse and keyboard positions aligned with expanded rows.
+    function finishGoal(): void {
+      if (frame === undefined) return;
+      const edge = style.accent("│");
+      for (let i = frame; i < rows.length; i++) {
+        rows[i] = edge + truncateToWidth(rows[i] ?? "", width - 2, "", true) + edge;
+      }
+      rows.push(style.accent(`╰${"─".repeat(width - 2)}╯`));
+      frame = undefined;
+      inner = Math.max(1, width - 4);
+    }
     this.targetAtRow.clear();
     for (const section of this.messages) {
       if ("render" in section) {
+        if (section.boundary) finishGoal();
+        if (section.boundary === "start" && width >= 7) {
+          const label = width >= 10 ? "─ Goal " : "";
+          rows.push(style.accent(`╭${label}${"─".repeat(width - 2 - label.length)}╮`));
+          frame = rows.length;
+          inner = width - 6;
+        }
         for (const row of section.render(inner)) rows.push(row);
       } else {
         const { tools } = section;
@@ -161,6 +187,7 @@ export class Transcript implements Component {
         ),
       );
     }
+    finishGoal();
     return rows;
   }
 }

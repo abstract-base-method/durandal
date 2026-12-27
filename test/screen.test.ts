@@ -233,3 +233,39 @@ test("clicks toggle individual tools and completed turns across refreshes", (t: 
   terminal.input("z");
   assert.equal(screen.composer.editor.getText(), "z");
 });
+
+test("each goal has one outline around its messages, steering, tools and streamed text", (): void => {
+  const { transcript } = new Screen(new TuiAltScreen(new VirtualTerminal()), "notes");
+  const lines: Line[] = [
+    { role: "user", text: "Ordinary" },
+    { role: "user", goal: "start", text: "First" },
+    { role: "assistant", text: "Progress" },
+    { role: "user", goal: "steer", text: "Steer" },
+    { role: "agent", mode: "review", from: "reviewer", recipients: ["root"], text: "Test this" },
+    { role: "tool", order: 1, agent: "root", name: "echo", args: {}, status: "done", text: "ok" },
+    { role: "assistant", text: "Done" },
+    { role: "user", goal: "start", text: "Second" },
+  ];
+  transcript.setHistory(lines);
+  transcript.setPartial("Streaming 日本語 🎈");
+  for (const width of [18, 40, 72]) {
+    const rows = transcript.render(width).map(stripTerminalSequences);
+    assert.ok(rows.every((row: string): boolean => visibleWidth(row) <= width));
+    assert.equal(rows.filter((row: string): boolean => row.startsWith("╭─ Goal")).length, 2);
+    assert.equal(rows.filter((row: string): boolean => row.startsWith("╰")).length, 2);
+    assert.match(rows.join("\n"), /^ › Ordinary\n\n╭.*\n│ › First +│/);
+    assert.match(rows.join("\n"), /│ › Steer +│[\s\S]*│ • Done +│\n│ +│\n╰─+╯\n╭─ Goal/);
+    assert.match(rows.join("\n"), /│ • Streaming/);
+    for (const row of rows.slice(2)) assert.equal(visibleWidth(row), width);
+  }
+  transcript.finishTurn(1200);
+  transcript.setPartial("");
+  transcript.setHistory([...lines, { role: "user", text: "Outside" }]);
+  const render = (): string[] => transcript.render(72).map(stripTerminalSequences);
+  assert.match(render().join("\n"), /╰─+╯\n › Outside/);
+  assert.match(render().join("\n"), /│ ▸ Executed 1 tools/);
+  transcript.select(1);
+  const expanded = render();
+  assert.match(expanded[transcript.selectedRow] ?? "", /│ ▾ #1 root · echo/);
+  assert.match(expanded.join("\n"), /│ +"arguments": \{\}, +│/);
+});

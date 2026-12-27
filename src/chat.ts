@@ -6,7 +6,7 @@ import type { Line } from "./chat/line.ts";
 import type { ChatOptions } from "./chat/options.ts";
 import type { AgentView, Chat } from "./chat/session.ts";
 import type { SessionStore } from "./chat/session-store.ts";
-import { requestTitle } from "./chat/session-title.ts";
+import { requestLabel } from "./chat/session-title.ts";
 import { TurnRunner } from "./chat/turn.ts";
 
 export async function openChat(
@@ -82,7 +82,12 @@ export async function openChat(
     async requestTitle(history: readonly Line[], signal: AbortSignal): Promise<string | undefined> {
       const model = selection.current?.model;
       if (!model || !selection.name) return;
-      return requestTitle(runtime.models, model, history, signal);
+      return requestLabel(runtime.models, model, { kind: "session", history }, signal);
+    },
+    async requestGoalSummary(text: string, signal: AbortSignal): Promise<string | undefined> {
+      const model = selection.current?.model;
+      if (!model || !selection.name) return;
+      return requestLabel(runtime.models, model, { kind: "goal", text }, signal);
     },
     newSession: (): Promise<void> => turns.run({ kind: "new" }),
     async reset(name?: string): Promise<void> {
@@ -97,6 +102,7 @@ export async function openChat(
       if (!text.trim()) throw new Error("Use /goal followed by your request.");
       await turns.run({ kind: "goal", text });
     },
+    steer: (text: string): boolean => turns.steer(text),
     resume: (): Promise<void> => turns.run({ kind: "resume" }),
     abort: (): Promise<void> => turns.abort(),
     close: (): Promise<void> => conversation.close(),

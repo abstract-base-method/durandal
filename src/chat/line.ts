@@ -28,5 +28,11 @@ export type DeveloperLine = {
   text: string;
 };
 
+export type GoalInput = "start" | "steer";
+
 export type Line =
-  DeveloperLine | AgentMessage | { role: "assistant" | "user"; text: string } | ToolLine;
+  | DeveloperLine
+  | AgentMessage
+  | { role: "assistant"; text: string }
+  | { role: "user"; text: string; goal?: GoalInput }
+  | ToolLine;

@@ -45,6 +45,8 @@ export interface Chat {
   selectModel(name: string): Promise<void>;
   setEffort(level: string): Promise<void>;
   goal(prompt: string): Promise<void>;
+  steer(text: string): boolean;
+  requestGoalSummary(text: string, signal: AbortSignal): Promise<string | undefined>;
   refreshModels(): Promise<void>;
   stream(update: (text: string) => void): () => void;
   onToolsChanged(update: () => void): () => void;

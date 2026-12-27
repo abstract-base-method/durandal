@@ -5,6 +5,7 @@ import { type TestContext, test } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import {
   envApiKeyAuth,
+  type FauxResponseFactory,
   fauxAssistantMessage,
   fauxProvider,
   InMemoryCredentialStore,
@@ -352,6 +353,7 @@ test("login selects a new model, completes a reviewed goal and resets the chat",
   submit("/effort high");
   await t.waitFor((): void => assert.equal(chat.effort, "high"));
   faux.setResponses([
+    fauxAssistantMessage("Run the local checks"),
     fauxAssistantMessage("Finished"),
     fauxAssistantMessage('{"status":"complete"}'),
     fauxAssistantMessage("Local execution"),
@@ -360,7 +362,8 @@ test("login selects a new model, completes a reviewed goal and resets the chat",
   submit("/goal Run locally");
   await t.waitFor((): void => assert.match(frame(), /Goal complete/));
   await t.waitFor((): void => assert.match(frame(), /Local execution/));
-  assert.equal(faux.state.callCount, 4);
+  assert.equal(faux.state.callCount, 5);
+  assert.match(frame(), /Goal complete · Run the local checks/);
   assert.match(frame(), /Finished/);
   const original = chat.session;
   submit("/clear");
@@ -504,6 +507,153 @@ test("intelligent launch waits for a decision model selection before resuming", 
     assert.match(frame(), /Decision model · github-copilot\/decision/);
     assert.doesNotMatch(frame(), /Working/);
   });
+  submit("/quit");
+  await running;
+});
+
+test("a summarized goal stays active through steering and clears on the next normal turn", {
+  timeout: 8000,
+}, async (t: TestContext): Promise<void> => {
+  const faux = fauxProvider({
+    models: [{ id: "other" }, { id: "selected" }],
+    tokensPerSecond: 100000,
+  });
+  const review = Promise.withResolvers<void>();
+  const summarize: FauxResponseFactory = (context, _options, _state, model) => {
+    assert.equal(model.id, "selected");
+    assert.match(JSON.stringify(context.messages), /Fix flaky tests/);
+    return fauxAssistantMessage("Stabilize\n\u202etests\x1b]52;c;YQ==\x07");
+  };
+  const reviewing: FauxResponseFactory = async () => {
+    await review.promise;
+    return fauxAssistantMessage('{"status":"complete"}');
+  };
+  const revised: FauxResponseFactory = (context) => {
+    assert.match(JSON.stringify(context.messages), /Also run lint/);
+    return fauxAssistantMessage("Checks passed");
+  };
+  faux.setResponses([
+    fauxAssistantMessage("Fresh chat"),
+    summarize,
+    fauxAssistantMessage("Fixed"),
+    reviewing,
+    revised,
+    fauxAssistantMessage('{"status":"complete"}'),
+    fauxAssistantMessage("Test maintenance"),
+    fauxAssistantMessage("Ordinary reply"),
+    fauxAssistantMessage("Other work"),
+  ]);
+  const { frame, submit, running, terminal, chat } = await startTerminal(
+    t,
+    faux.provider,
+    `${faux.provider.id}/selected`,
+  );
+  await t.waitFor((): void => assert.match(frame(), /Fresh chat/));
+  submit("/goal Fix flaky tests");
+  assert.match(frame(), /Goal active · Fix flaky tests/);
+  await t.waitFor((): void => {
+    const view = frame();
+    assert.match(view, /Goal active · Stabilize tests/);
+    assert.doesNotMatch(view, /\u202e|]52;/);
+    assert.match(view, /Reviewing goal/);
+    assert.match(view, /╭─ Goal ─+╮/);
+    assert.match(view, /│ › Fix flaky tests +│/);
+  });
+  submit("Also run lint");
+  assert.match(frame(), /Steering \(1\) · Also run lint/);
+  review.resolve();
+  await t.waitFor((): void => assert.match(frame(), /Test maintenance/));
+  assert.match(frame(), /Goal complete · Stabilize tests/);
+  assert.match(frame(), /│ › Also run lint +│/);
+  assert.match(frame(), /│ • Checks passed +│/);
+  assert.doesNotMatch(frame(), /Goal active|Steering \(/);
+  assert.equal(terminal.notifications.length, 1);
+  assert.doesNotMatch(JSON.stringify(await chat.history()), /Stabilize/);
+  submit("Next topic");
+  assert.doesNotMatch(frame(), /Goal active|Goal complete|Stabilize tests/);
+  await t.waitFor((): void => assert.match(frame(), /Other work/));
+  assert.match(frame(), /╰─+╯ *\n › Next topic/);
+  assert.doesNotMatch(frame(), /│ • Ordinary reply/);
+  submit("/quit");
+  await running;
+});
+
+test("a failed summary is optional and a blocked goal never shows complete", {
+  timeout: 8000,
+}, async (t: TestContext): Promise<void> => {
+  const faux = fauxProvider({ models: [{ id: "goal" }], tokensPerSecond: 100000 });
+  faux.setResponses([
+    fauxAssistantMessage("Initial session"),
+    fauxAssistantMessage("", { stopReason: "error", errorMessage: "summary failed" }),
+    fauxAssistantMessage("Ready"),
+    fauxAssistantMessage('{"status":"complete"}'),
+    fauxAssistantMessage("New title"),
+    fauxAssistantMessage("Second summary"),
+    fauxAssistantMessage("Need permission"),
+    fauxAssistantMessage('{"status":"blocked","reason":"Permission required"}'),
+  ]);
+  const { frame, submit, running } = await startTerminal(
+    t,
+    faux.provider,
+    `${faux.provider.id}/goal`,
+  );
+  await t.waitFor((): void => assert.match(frame(), /Initial session/));
+  submit("/goal First task");
+  await t.waitFor((): void => assert.match(frame(), /New title/));
+  assert.match(frame(), /Goal complete · First task/);
+  assert.doesNotMatch(frame(), /summary failed/);
+  submit("/goal Second task");
+  assert.doesNotMatch(frame(), /Goal complete/);
+  await t.waitFor((): void => assert.match(frame(), /Goal blocked: Permission required/));
+  assert.doesNotMatch(frame(), /Goal active|Goal complete|Second summary/);
+  submit("/quit");
+  await running;
+});
+
+test("interrupting a goal drops pending steering and ignores its late summary", {
+  timeout: 8000,
+}, async (t: TestContext): Promise<void> => {
+  const faux = fauxProvider({ models: [{ id: "goal" }], tokensPerSecond: 100000 });
+  const review = Promise.withResolvers<void>();
+  const reviewing: FauxResponseFactory = async () => {
+    await review.promise;
+    return fauxAssistantMessage('{"status":"complete"}');
+  };
+  faux.setResponses([
+    fauxAssistantMessage("Start session"),
+    fauxAssistantMessage("Working on it"),
+    reviewing,
+    fauxAssistantMessage("New work"),
+    fauxAssistantMessage("New session title"),
+  ]);
+  const { frame, submit, terminal, chat, running } = await startTerminal(
+    t,
+    faux.provider,
+    `${faux.provider.id}/goal`,
+  );
+  const summary = Promise.withResolvers<string>();
+  let request: AbortSignal | undefined;
+  t.mock.method(
+    chat,
+    "requestGoalSummary",
+    (_text: string, signal: AbortSignal): Promise<string> => {
+      request = signal;
+      return summary.promise;
+    },
+  );
+  await t.waitFor((): void => assert.match(frame(), /Start session/));
+  submit("/goal Do work");
+  await t.waitFor((): void => assert.match(frame(), /Reviewing goal/));
+  submit("Do not carry over");
+  terminal.input("\x1b");
+  review.resolve();
+  await t.waitFor((): void => assert.match(frame(), /interrupted/));
+  assert.ok(request?.aborted);
+  submit("Separate task");
+  summary.resolve("Old summary");
+  await t.waitFor((): void => assert.match(frame(), /New session title/));
+  assert.doesNotMatch(frame(), /Goal active|Goal complete|Old summary|Do not carry over/);
+  assert.doesNotMatch(JSON.stringify(await chat.history()), /Do not carry over/);
   submit("/quit");
   await running;
 });
