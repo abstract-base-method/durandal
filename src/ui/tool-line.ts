@@ -1,6 +1,10 @@
+import { isContainerTool } from "@durandal/tools";
 import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import type { ToolLine } from "../chat/line.ts";
+import { containerShell } from "./container-shell.ts";
 import { style } from "./style.ts";
+import { toolFrame } from "./tool-frame.ts";
+import { writeRows } from "./write-rows.ts";
 
 function decode(text: string): unknown {
   try {
@@ -30,6 +34,10 @@ export function toolRows(line: ToolLine, width: number, expanded: boolean): stri
     );
     return [truncateToWidth(heading + style.dim(` ${inputs} → ${output}`), width)];
   }
+  if (isContainerTool(name))
+    return [truncateToWidth(heading, width), ...toolFrame(line, width, containerShell)];
+  if (name === "write_file" || name === "write_content")
+    return [truncateToWidth(heading, width), ...toolFrame(line, width, writeRows)];
   const json = JSON.stringify(
     { arguments: args, result: status === "running" ? null : decode(text) },
     null,

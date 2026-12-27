@@ -3,6 +3,7 @@ import type { Schema } from "@earendil-works/pi-schema";
 import { ContainerRuntime } from "./core/container/index.ts";
 import {
   createFileReader,
+  type FileDiff,
   localDirectories,
   type OnRead,
   registerTool,
@@ -35,9 +36,10 @@ export function createTools(
   questions: Questions = { prompt: undefined },
   transit?: Transit,
   onRead?: OnRead,
+  diff?: FileDiff,
 ): readonly ToolRegistration[] {
   const reader = createFileReader(onRead);
-  const writer = new SequentialFileWriter();
+  const writer = new SequentialFileWriter(diff);
   return [
     registerTool(readFile, reader),
     registerTool(writeFile, writer),
@@ -72,6 +74,10 @@ const containerTools = [
   optionalTool(extractContainerFiles),
   optionalTool(stopContainer),
 ];
+
+export function isContainerTool(name: string): boolean {
+  return containerTools.some((tool: OptionalTool<ContainerRuntime>): boolean => tool.name === name);
+}
 
 // Configuration must recognize every tool, including those unavailable on this host.
 export const toolNames: ReadonlySet<string> = new Set(

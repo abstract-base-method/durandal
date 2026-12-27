@@ -90,8 +90,12 @@ export class Timeline {
       api.conversationId === this.root?.id
         ? undefined
         : await api.snapshot(LiveDoc, api.conversationId, ctx);
+    const details = result?.details;
+    const { diff } =
+      details && typeof details === "object" && !Array.isArray(details) ? details : {};
     const data: ToolEvent = {
       task: api.taskId,
+      ...(typeof diff === "string" && !result?.isError && { diff }),
       ...(intelligentlyApproved && { intelligentlyApproved }),
       ...(live?.run && live.tools && live.tools.length > 1 ? { group: live.run.taskId } : {}),
       agent: agentId(api.conversationId),
