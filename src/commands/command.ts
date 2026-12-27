@@ -1,8 +1,9 @@
-import type { Prompt } from "../chat/session.ts";
+import type { Chat, Prompt } from "../chat/session.ts";
 
 export type Setting = "model" | "effort" | "permissions" | "theme";
 
 export interface CommandActions {
+  readonly skills: Chat["skills"];
   send(prompt: Prompt): void;
   login(query: string): void;
   newSession(): void;
@@ -16,6 +17,7 @@ export interface CommandContext {
   readonly busy: boolean;
   edit(text: string): void;
   settings(kind: Setting, query: string): void;
+  showSkills(): void;
   showAgents(): void;
   showHelp(): void;
 }

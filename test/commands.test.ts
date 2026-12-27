@@ -14,6 +14,7 @@ function run(text: string, busy: boolean = false): string[] {
   const context: CommandContext = {
     busy,
     actions: {
+      skills: new Map([["first", "Example"]]),
       send(prompt: Prompt): void {
         events.push(`${prompt.kind}:${prompt.text}`);
       },
@@ -39,6 +40,9 @@ function run(text: string, busy: boolean = false): string[] {
     settings(kind: Setting, query: string): void {
       events.push(`${kind}:${query}`);
     },
+    showSkills(): void {
+      events.push("skill");
+    },
     showAgents(): void {
       events.push("agents");
     },
@@ -54,6 +58,11 @@ test("every registered command has a unique name and dispatches without a termin
   const names = commandEntries.map((entry: CommandEntry): string => entry.name);
   assert.equal(new Set(names).size, names.length);
   for (const { name, command } of commandEntries) {
+    if (command.name === "skill") {
+      assert.deepEqual(run(`/${name}`), ["skill"]);
+      assert.deepEqual(run(`/${name} first second`), ["message:Use the first skill.\n\nsecond"]);
+      continue;
+    }
     const argument = command.argument ? "  first\nsecond  " : "";
     assert.deepEqual(run(`/${name}${argument}`), [
       command.argument ? `${command.name}:first\nsecond` : command.name,

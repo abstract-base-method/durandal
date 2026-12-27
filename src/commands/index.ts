@@ -9,6 +9,7 @@ import { model } from "./model.ts";
 import { newSession } from "./new.ts";
 import { permissions } from "./permissions.ts";
 import { quit } from "./quit.ts";
+import { skill } from "./skill.ts";
 import { theme } from "./theme.ts";
 
 export type { Command, CommandActions, CommandContext, Setting } from "./command.ts";
@@ -24,6 +25,7 @@ export const commands: readonly Command[] = [
   newSession,
   clear,
   agents,
+  skill,
   help,
   quit,
 ];

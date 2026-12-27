@@ -28,6 +28,7 @@ function chatWindow(
   const noop = (): void => {};
   bindInput(tui, screen, {
     catalog: [],
+    skills: new Map(),
     efforts: [],
     themes: ["marathon", "system"],
     modes: [],

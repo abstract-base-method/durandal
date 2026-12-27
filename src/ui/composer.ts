@@ -20,7 +20,11 @@ function shortcuts(width: number, filtering: string | undefined): string {
   const hints: [string, string][] = filtering
     ? [
         ["↑↓", "select"],
-        filtering === "file" ? ["Tab/Enter", "complete"] : ["Enter", "choose"],
+        filtering === "skill"
+          ? ["Tab", "complete"]
+          : filtering === "file"
+            ? ["Tab/Enter", "complete"]
+            : ["Enter", "choose"],
         ["Esc", "cancel"],
       ]
     : [["/", "commands"], ["$", "files"], ...commandShortcuts, ["Ctrl+O", "tools"], ["/quit", ""]];

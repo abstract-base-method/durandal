@@ -13,4 +13,5 @@ export { type FileDiff, type FileWriter, SequentialFileWriter } from "./file-wri
 export { directorySchema, parameters, rangeSchema } from "./parameters.ts";
 export { runMatcher } from "./run-matcher.ts";
 export { selectLines } from "./select-lines.ts";
+export { skillFiles } from "./skill-files.ts";
 export { registerTool, type ToolContext, type ToolModule } from "./tool.ts";

@@ -1,14 +1,17 @@
 import { isKeyRelease, matchesKey, type TuiAltScreen } from "@earendil-works/pi-tui";
 import { editPrompt } from "./edit-prompt.ts";
 import type { Screen } from "./screen.ts";
+import { skillCompletion } from "./skill-completion.ts";
 import { type Actions, settings, submit } from "./submit.ts";
 
 export function bindInput(tui: TuiAltScreen, screen: Screen, actions: Actions): () => void {
   const { editor } = screen.composer;
   const { files } = screen;
-  function updateFiles(): void {
+  function updateCompletions(): void {
     if (screen.picker) files.clear();
     else files.update(editor);
+    screen.skillCompletion =
+      screen.picker || files.active ? undefined : skillCompletion(editor, actions.skills);
   }
 
   function selectFile(data: string, enter: boolean): boolean {
@@ -22,13 +25,13 @@ export function bindInput(tui: TuiAltScreen, screen: Screen, actions: Actions): 
     return true;
   }
 
-  editor.afterInput = updateFiles;
+  editor.afterInput = updateCompletions;
   editor.onChange = (text: string): void => {
     const { picker } = screen;
     picker?.filter(text);
     if (picker?.options.kind === "theme") actions.previewTheme(picker.selected);
     screen.commands.filter(picker ? "" : text, Boolean(screen.turn));
-    updateFiles();
+    updateCompletions();
   };
   editor.onSubmit = (text: string): void => submit(screen, actions, text);
 
@@ -85,6 +88,20 @@ export function bindInput(tui: TuiAltScreen, screen: Screen, actions: Actions): 
       tui.requestRender();
       return { consume: true };
     }
+    const inline = screen.skillCompletion;
+    if (!picker && inline && !quit) {
+      if (matchesKey(data, "escape")) screen.skillCompletion = undefined;
+      else if (matchesKey(data, "tab")) {
+        if (inline.picker.selected) {
+          inline.complete();
+          screen.skillCompletion = undefined;
+        }
+      } else if (matchesKey(data, "up")) inline.picker.move(-1);
+      else if (matchesKey(data, "down")) inline.picker.move(1);
+      else return;
+      tui.requestRender();
+      return { consume: true };
+    }
     if (!picker && commands.selected && !quit && !matchesKey(data, "escape")) {
       if (matchesKey(data, "enter")) {
         editor.setText(commands.selected);
@@ -103,11 +120,12 @@ export function bindInput(tui: TuiAltScreen, screen: Screen, actions: Actions): 
       else if (editor.getText()) screen.clearInput();
       else if (quit) actions.quit();
       else screen.help = false;
-    } else if (picker && matchesKey(data, "enter")) {
+    } else if (picker && (enter || (picker.options.kind === "skill" && matchesKey(data, "tab")))) {
       const name = picker.selected;
       if (name) {
         screen.clearInput();
-        actions.choose(picker.options.kind, name);
+        if (picker.options.kind === "skill") editor.setText(`/skill ${name} `);
+        else actions.choose(picker.options.kind, name);
       }
     } else if (picker && matchesKey(data, "up")) picker.move(-1);
     else if (picker && matchesKey(data, "down")) picker.move(1);
@@ -123,6 +141,7 @@ export function bindInput(tui: TuiAltScreen, screen: Screen, actions: Actions): 
     editor.afterInput = undefined;
     delete editor.onSubmit;
     delete editor.onChange;
+    screen.skillCompletion = undefined;
     files.clear();
   };
 }

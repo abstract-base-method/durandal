@@ -2,6 +2,7 @@ import type { Chat } from "../chat/session.ts";
 import { setupHint } from "../chat/setup-hint.ts";
 import { type CommandActions, dispatchCommand, type Setting } from "../commands/index.ts";
 import type { Screen } from "./screen.ts";
+import { skillPicker } from "./skill-completion.ts";
 
 export interface Actions extends CommandActions {
   readonly catalog: readonly string[];
@@ -51,6 +52,9 @@ export function submit(screen: Screen, actions: Actions, text: string): void {
       },
       settings(kind: Setting, query: string): void {
         settings(screen, actions, kind, query);
+      },
+      showSkills(): void {
+        screen.picker = skillPicker(actions.skills, "picker");
       },
       showAgents(): void {
         screen.showAgents(actions.agents, actions.warn);

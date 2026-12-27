@@ -28,6 +28,7 @@ import { DecisionModel } from "./decision-model.ts";
 import { developer } from "./instructions.ts";
 import type { ChatOptions } from "./options.ts";
 import { reviewPermission } from "./permission-review.ts";
+import { discoverSkills, skillSection } from "./skills.ts";
 import { Timeline } from "./timeline.ts";
 import { writeDiff } from "./write-diff.ts";
 
@@ -43,6 +44,7 @@ export interface Runtime {
   permissions: Approvals;
   questions: Questions;
   timeline: Timeline;
+  readonly skills: ReadonlyMap<string, string>;
   resetSession(): void;
   open(storage: Storage): Promise<ActiveSession>;
 }
@@ -97,6 +99,10 @@ export async function createRuntime(
     ...createTools(questions, transit, timeline.onRead, writeDiff),
     ...(options.discoverTools ? await discoverTools(enabled, options.signal) : []),
   ];
+  const skills = options.tools ? [] : await discoverSkills(base, options.signal);
+  const catalog = new Map<string, string>();
+  for (const skill of skills) catalog.set(skill.name, skill.description);
+  const availableSkills = skillSection(skills);
   const registry = createRegistry();
   function register(): void {
     registry.install(
@@ -110,7 +116,7 @@ export async function createRuntime(
                 batch,
               ),
         tasks: [agentTask],
-        sections: [developer],
+        sections: [developer, availableSkills],
         hooks: registrations,
       }),
     );
@@ -126,6 +132,9 @@ export async function createRuntime(
     permissions,
     questions,
     timeline,
+    get skills(): ReadonlyMap<string, string> {
+      return enabled("read_file") ? catalog : new Map();
+    },
     resetSession(): void {
       agents = undefined;
       delete timeline.root;

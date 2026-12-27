@@ -127,6 +127,9 @@ export async function runChat(
   const unbindInput = bindInput(tui, screen, {
     themes: [...options.themes.keys()],
     previewTheme: displayTheme,
+    get skills(): Chat["skills"] {
+      return chat.skills;
+    },
     get efforts(): readonly string[] {
       return chat.efforts;
     },
