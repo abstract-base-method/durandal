@@ -26,6 +26,7 @@
 ## Send terminal notifications for questions, tool approvals and completed turns.
 # notifications = true
 
+## Leave theme unset to use the project choice saved by /theme.
 ## Choose a built-in theme or the name of a custom theme defined below.
 ##   "marathon"         Default.
 ##   "eldritch"

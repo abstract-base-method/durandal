@@ -24,8 +24,10 @@ export function bindInput(tui: TuiAltScreen, screen: Screen, actions: Actions): 
 
   editor.afterInput = updateFiles;
   editor.onChange = (text: string): void => {
-    screen.picker?.filter(text);
-    screen.commands.filter(screen.picker ? "" : text, Boolean(screen.turn));
+    const { picker } = screen;
+    picker?.filter(text);
+    if (picker?.options.kind === "theme") actions.previewTheme(picker.selected);
+    screen.commands.filter(picker ? "" : text, Boolean(screen.turn));
     updateFiles();
   };
   editor.onSubmit = (text: string): void => submit(screen, actions, text);
@@ -110,6 +112,8 @@ export function bindInput(tui: TuiAltScreen, screen: Screen, actions: Actions): 
     } else if (picker && matchesKey(data, "up")) picker.move(-1);
     else if (picker && matchesKey(data, "down")) picker.move(1);
     else return;
+    // A closed picker ends the preview, including when saving the selection failed.
+    if (picker?.options.kind === "theme") actions.previewTheme(screen.picker?.selected);
     tui.requestRender();
     return { consume: true };
   });

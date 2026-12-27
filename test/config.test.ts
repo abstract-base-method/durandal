@@ -6,6 +6,7 @@ import { type TestContext, test } from "node:test";
 import { permissionModes, toolRules } from "@durandal/hooks";
 import type { Rule } from "@durandal/hooks/policy";
 import { toolNames } from "@durandal/tools";
+import { SessionStore } from "../src/chat/session-store.ts";
 import { loadConfig } from "../src/cli/config.ts";
 import type { Config } from "../src/cli/config-layer.ts";
 import { type Options, parseOptions } from "../src/cli/parse-options.ts";
@@ -71,6 +72,24 @@ test("terminal notifications default on and CLI flags override configuration", (
   local("notifications = false");
   assert.equal(options().notifications, false);
   assert.equal(options({}, ["--notifications"]).notifications, true);
+});
+
+test("theme overrides win over the stored name, and missing custom themes fall back", (t: TestContext): void => {
+  const { cwd, options, user, local } = fixture(t);
+  const store = new SessionStore("a", cwd);
+  store.rememberTheme("dusk");
+  assert.equal(options().themeName, "marathon");
+  user('[themes.dusk]\ncyan = "#112233"');
+  assert.equal(options().theme?.cyan, "#112233");
+  assert.equal(options({ DURANDAL_THEME: "eldritch" }).themeName, "eldritch");
+  assert.equal(options({}, ["--theme", "system"]).theme, undefined);
+  local('theme = "system"');
+  assert.equal(options().theme, undefined);
+  local('[themes.dusk]\ncyan = "#445566"');
+  assert.equal(options().theme?.cyan, "#445566");
+  store.rememberTheme("system");
+  assert.equal(options().themeName, "system");
+  assert.equal(options().theme, undefined);
 });
 
 test("absolute XDG config replaces ~/.config and only the startup directory is searched", (t: TestContext): void => {

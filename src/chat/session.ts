@@ -41,6 +41,7 @@ export interface Chat {
   readonly efforts: readonly ModelThinkingLevel[];
   readonly queued: { name: string; effort: ModelThinkingLevel } | undefined;
   readonly reviewing: boolean;
+  rememberTheme(name: string): void;
   selectModel(name: string): Promise<void>;
   setEffort(level: string): Promise<void>;
   goal(prompt: string): Promise<void>;

@@ -14,6 +14,7 @@ Brackets mark optional arguments. In a picker, press **Enter** to confirm or **E
 | `/model [query]`      | Pick a model without losing chat history. Use the query to filter models.                                        | Yes            |
 | `/effort [level]`     | Pick a reasoning level or set it directly, e.g. `/effort high`. Levels vary by model.                            | Yes            |
 | `/permissions [mode]` | Pick a [tool access mode](hooks.md#configure-tool-access) or set it for this session, e.g. `/permissions ask`.   | Yes            |
+| `/theme [name]`       | Pick a [theme](setup.md#appearance) or set it directly, e.g. `/theme eldritch`. Changes apply immediately.       | Yes            |
 | `/goal <request>`     | Work until a reviewer confirms completion or reports a blocker.                                                  | Yes            |
 | `/agents`             | Browse the agent tree and read child chats. Press **←** to return to the main chat.                              | Yes            |
 | `/new`                | Start a new session. Keep the model and effort, restore launch permissions, and drop session grants and denials. | No             |

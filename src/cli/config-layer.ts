@@ -77,14 +77,12 @@ export function overlay(base: Config, value: unknown): Config {
   return merged;
 }
 
-export function resolveTheme(name: string, custom: Config["themes"]): Palette | undefined {
-  if (themes.has(name)) return themes.get(name);
-  const definition = custom?.get(name);
-  if (definition) {
-    const { base = "eldritch", ...overrides } = definition;
+export function resolveThemes(custom: Config["themes"]): typeof themes {
+  const palettes = new Map(themes);
+  for (const [name, { base = "eldritch", ...overrides }] of custom ?? []) {
     const palette = themes.get(base);
-    if (palette) return { ...palette, ...overrides };
+    if (!palette) throw new Error(`Unknown base theme: ${base}.`);
+    palettes.set(name, { ...palette, ...overrides });
   }
-  const choices = [...themes.keys(), ...(custom?.keys() ?? [])];
-  throw new Error(`Unknown theme. Choose one of ${choices.join(", ")}.`);
+  return palettes;
 }

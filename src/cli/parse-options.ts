@@ -1,13 +1,14 @@
 import { parseArgs } from "node:util";
 import type { Policy } from "@durandal/hooks/policy";
+import { SessionStore } from "../chat/session-store.ts";
 import type { Palette } from "../ui/theme/palette.ts";
-import { defaultTheme } from "../ui/theme/themes.ts";
+import { defaultTheme, type ThemeOptions } from "../ui/theme/themes.ts";
 import { loadConfig } from "./config.ts";
-import { resolveTheme } from "./config-layer.ts";
+import { resolveThemes } from "./config-layer.ts";
 import { defaultMaxConcurrentCompletions, flags } from "./flags.ts";
 import { parsePolicy } from "./parse-policy.ts";
 
-export interface Options {
+export interface Options extends ThemeOptions {
   help: boolean | undefined;
   list: boolean | undefined;
   session: string | undefined;
@@ -29,7 +30,15 @@ export function parseOptions(
   const { values } = parseArgs({ args, allowNegative: true, options: flags });
   const { DURANDAL_THEME } = env;
   const config = values.help ? {} : loadConfig(env, cwd);
-  const theme = values.theme ?? DURANDAL_THEME ?? config.theme ?? defaultTheme;
+  const themes = resolveThemes(config.themes);
+  const explicit = values.theme ?? DURANDAL_THEME ?? config.theme;
+  const saved =
+    explicit === undefined && !values.help && !values.list
+      ? SessionStore.themePreference(cwd)
+      : undefined;
+  const themeName = explicit ?? (saved && themes.has(saved) ? saved : defaultTheme);
+  if (!values.help && !themes.has(themeName))
+    throw new Error(`Unknown theme. Choose one of ${[...themes.keys()].join(", ")}.`);
   const limit = Number(
     values["max-concurrent-completions"] ??
       config.maxConcurrentCompletions ??
@@ -49,7 +58,10 @@ export function parseOptions(
     defaultModel: config.model,
     decisionModel,
     permissions: parsePolicy(values.permissions ?? config.permissions, values.tool, config.tools),
-    theme: values.help ? undefined : resolveTheme(theme, config.themes),
+    theme: values.help ? undefined : themes.get(themeName),
+    themeName,
+    configuredTheme: config.theme,
+    themes,
     launchLogo: values["launch-logo"] ?? config.launchLogo ?? flags["launch-logo"].fallback,
     notifications: values.notifications ?? config.notifications ?? flags.notifications.fallback,
   };

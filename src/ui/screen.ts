@@ -25,6 +25,7 @@ export class Screen {
   private session: string;
   private title = "";
   private savedTerminalTitle = false;
+  theme: string | undefined;
   model: string | undefined;
   decisionModel: string | undefined;
   private decisionSource: string | undefined;
@@ -162,6 +163,7 @@ export class Screen {
       model: this.queued?.name ?? this.model,
       effort: this.queued?.effort ?? this.effort,
       permissions: this.mode,
+      theme: this.theme,
     }[kind];
     this.help = false;
     this.picker = new Picker({ kind, values, current, draft: editor.getExpandedText() });
@@ -181,7 +183,7 @@ export class Screen {
       this.picker?.options.kind ??
       (this.files.active ? "file" : this.commands.selected ? "command" : undefined);
     const rows = this.composer.render(width, height, filtering);
-    const limit = Math.max(0, height - rows.length - 4);
+    const limit = Math.max(0, height - rows.length - (this.help ? 3 : 4));
     this.filePickerVisible = filtering === "file" && limit > 0 && !this.transcript.selected;
     const status = statusRows(this, Math.max(1, width - 4), Math.max(1, limit)).slice(0, limit);
     return [...status, ...rows].map((row: string): string => truncateToWidth(row, width));

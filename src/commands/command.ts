@@ -1,6 +1,6 @@
 import type { Prompt } from "../chat/session.ts";
 
-export type Setting = "model" | "effort" | "permissions";
+export type Setting = "model" | "effort" | "permissions" | "theme";
 
 export interface CommandActions {
   send(prompt: Prompt): void;

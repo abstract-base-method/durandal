@@ -1,5 +1,6 @@
 import {
   backgroundAnsi,
+  type Color,
   foregroundAnsi,
   getTerminalColorMode,
   parseColor,
@@ -16,8 +17,8 @@ const colorCode = new RegExp(`${esc}\\[(?:0|3[0-7]|39|49|90)?m`, "g");
 
 export class ThemedTui extends TuiAltScreen {
   private readonly colors = new Map<string, string>();
-  private readonly base: string;
-  readonly panel;
+  private base = "";
+  panel: Color | undefined;
 
   constructor(terminal: Terminal, palette: Palette | undefined) {
     super(terminal, false, undefined, {
@@ -25,11 +26,15 @@ export class ThemedTui extends TuiAltScreen {
       wheelScrollLines: "auto",
       scrollToEndIndicator: (): string => style.accent(" ↓ Latest "),
     });
+    this.setPalette(palette);
+  }
+
+  setPalette(palette: Palette | undefined): void {
+    this.colors.clear();
+    this.base = "";
+    this.panel = undefined;
     const { NO_COLOR } = process.env;
-    if (!palette || NO_COLOR) {
-      this.base = "";
-      return;
-    }
+    if (!palette || NO_COLOR) return;
     const mode = getTerminalColorMode();
     const foreground = foregroundAnsi(parseColor(palette.foreground), mode);
     const background = backgroundAnsi(parseColor(palette.background), mode);

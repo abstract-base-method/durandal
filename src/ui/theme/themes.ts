@@ -1,5 +1,11 @@
 import type { Palette } from "./palette.ts";
 
+export interface ThemeOptions {
+  themeName: string;
+  configuredTheme: string | undefined;
+  themes: ReadonlyMap<string, Palette | undefined>;
+}
+
 export const defaultTheme = "marathon";
 
 const marathon: Palette = {

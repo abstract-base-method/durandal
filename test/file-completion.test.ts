@@ -29,7 +29,9 @@ function chatWindow(
   bindInput(tui, screen, {
     catalog: [],
     efforts: [],
+    themes: ["marathon", "system"],
     modes: [],
+    previewTheme: noop,
     choose: noop,
     send({ text }: Prompt): void {
       sent.push(text);

@@ -112,6 +112,10 @@ See [durandal.example.toml](../durandal.example.toml) for model defaults, custom
 
 ### Appearance
 
-Durandal uses the `marathon` theme by default. Run `durandal --theme eldritch` for the previous palette or `durandal --theme system` to use your terminal colors. To customize the new palette, set `base = "marathon"` in your custom theme. Themes that omit `base` still inherit Eldritch.
+Use `/theme` to preview built-in and custom themes. Move with **↑** and **↓** or type to filter. The UI previews the highlighted theme. Press **Enter** to save it or **Esc** to restore the previous theme. You can also apply a theme directly with `/theme eldritch` or `/theme system` for terminal colors. Durandal saves the name in `.durandal/sessions.db` for all sessions in this project, without editing your config files.
+
+At startup, `--theme`, `DURANDAL_THEME`, and the `theme` setting in your config take precedence over the saved choice, in that order. If you use Home Manager, omit `settings.theme` to keep your `/theme` choice across restarts. You can still define custom palettes under `settings.themes`. If no saved theme is available, Durandal uses `marathon`.
+
+To customize the default palette, set `base = "marathon"` in your custom theme. Themes that omit `base` still inherit Eldritch.
 
 Press **Esc** or **Enter** to skip the two-second boot animation, or set `launchLogo = false` to disable it. The line tracks the animation. If tool initialization takes longer, Durandal waits for it to finish before opening the chat.
