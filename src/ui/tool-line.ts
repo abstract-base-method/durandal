@@ -2,6 +2,7 @@ import { isContainerTool } from "@durandal/tools";
 import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import type { ToolLine } from "../chat/line.ts";
 import { containerShell } from "./container-shell.ts";
+import { readRows } from "./read-rows.ts";
 import { style } from "./style.ts";
 import { toolFrame } from "./tool-frame.ts";
 import { writeRows } from "./write-rows.ts";
@@ -38,6 +39,8 @@ export function toolRows(line: ToolLine, width: number, expanded: boolean): stri
   }
   if (isContainerTool(name))
     return [truncateToWidth(heading, width), ...toolFrame(line, width, containerShell)];
+  if (name === "read_file" || name === "read_content")
+    return [truncateToWidth(heading, width), ...toolFrame(line, width, readRows)];
   if (name === "write_file" || name === "write_content")
     return [truncateToWidth(heading, width), ...toolFrame(line, width, writeRows)];
   const json = JSON.stringify(
