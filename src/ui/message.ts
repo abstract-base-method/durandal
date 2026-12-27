@@ -9,7 +9,7 @@ export function markdown(text: string): Markdown {
   return new Markdown(text, 0, 0, {
     heading: (s: string): string => style.heading(bold(s)),
     bold,
-    code: style.success,
+    code: accent,
     codeBlock: (s: string): string => s,
     codeBlockBorder: dim,
     quote: dim,
@@ -45,7 +45,7 @@ export function message(line: Exclude<Line, ToolLine>): (width: number) => strin
   const response = role === "assistant" ? markdown(value) : undefined;
   return (width: number): string[] => {
     const rows = response?.render(width) ?? wrapTextWithAnsi(value, width);
-    const marker = response ? style.success("•") : style.brand("›");
+    const marker = response ? style.brand("•") : accent(bold("›"));
     return rows.map(
       (row: string, i: number): string =>
         ` ${i === 0 ? marker : " "} ${response ? row : bold(row)}`,

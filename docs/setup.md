@@ -109,3 +109,9 @@ Durandal reads settings in the following order. Later settings override earlier 
 5. Command-line flags
 
 See [durandal.example.toml](../durandal.example.toml) for model defaults, custom themes, and per-tool rules. To change the permission mode for a single launch, run `durandal --permissions ask`.
+
+### Appearance
+
+Durandal uses the `marathon` theme by default. Run `durandal --theme eldritch` for the previous palette or `durandal --theme system` to use your terminal colors. To customize the new palette, set `base = "marathon"` in your custom theme. Themes that omit `base` still inherit Eldritch.
+
+Press **Esc** or **Enter** to skip the two-second boot animation, or set `launchLogo = false` to disable it. The line tracks the animation. If tool initialization takes longer, Durandal waits for it to finish before opening the chat.

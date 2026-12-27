@@ -41,7 +41,9 @@ function fixture(t: TestContext): Fixture {
 test("defaults, DURANDAL_THEME and CLI overrides work without config files", (t: TestContext): void => {
   const { options } = fixture(t);
   const defaults = options();
-  assert.equal(defaults.theme?.background, "#212337");
+  assert.equal(defaults.theme, themes.get("marathon"));
+  assert.equal(defaults.theme?.background, "#090b0d");
+  assert.equal(options({}, ["--theme", "eldritch"]).theme?.background, "#212337");
   assert.equal(defaults.launchLogo, true);
   assert.deepEqual(defaults.permissions, {
     mode: "by-tool",
@@ -213,6 +215,7 @@ test("config errors identify the source and --help remains accessible", (t: Test
     { themes: { dusk: { cyan: "blue" } } },
     { themes: { dusk: { typo: "#123456" } } },
     { themes: { eldritch: {} } },
+    { themes: { marathon: {} } },
     { launchLogo: "false" },
     { notifications: "false" },
     { session: "../bad" },
@@ -254,13 +257,13 @@ test("the example leaves defaults intact and documents every setting", (t: TestC
     model: "openai/gpt-4.1-mini",
     decisionModel: "openai/gpt-6-luna",
     session: "notes",
-    theme: "eldritch",
+    theme: "marathon",
     launchLogo: defaults.launchLogo,
     notifications: defaults.notifications,
     maxConcurrentCompletions: defaults.maxConcurrentCompletions,
     permissions: permissions.mode,
     tools: Object.fromEntries(rules),
-    themes: new Map([["dusk", { base: "eldritch", ...defaults.theme }]]),
+    themes: new Map([["dusk", { base: "marathon", ...defaults.theme }]]),
   } satisfies Required<Config>);
   assert.deepEqual(options({}, ["--theme", "dusk"]).theme, defaults.theme);
 });

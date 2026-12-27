@@ -18,8 +18,8 @@ export async function chooseDecisionModel(
     names.map((value: string): SelectItem => ({ value, label: style.clean(value) })),
     Math.max(1, tui.terminal.rows - 6),
     {
-      selectedPrefix: style.accent,
-      selectedText: style.accent,
+      selectedPrefix: style.tag,
+      selectedText: style.bold,
       description: style.dim,
       scrollInfo: style.dim,
       noMatch: style.dim,
@@ -32,7 +32,7 @@ export async function chooseDecisionModel(
       capturesViewportInput: true,
       invalidate(): void {},
       render(width: number): string[] {
-        const rule = style.rule("─".repeat(width));
+        const rule = style.divider(width);
         return [
           rule,
           style.bold("  Select decision model") + style.dim(` · ${source}`),

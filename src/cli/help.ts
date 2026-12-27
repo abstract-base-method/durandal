@@ -1,5 +1,5 @@
 import { permissionModes, toolRules } from "@durandal/hooks";
-import { themes } from "../ui/theme/themes.ts";
+import { defaultTheme, themes } from "../ui/theme/themes.ts";
 import { command } from "./command.ts";
 
 export const help = `Durandal
@@ -14,7 +14,7 @@ Configuration (later settings override earlier ones)
   DURANDAL_THEME, then command-line flags
 
 --theme <name>      ${[...themes.keys()].join(", ")}
-                    or a custom name from [themes.<name>]
+                    or a custom name from [themes.<name>] (default ${defaultTheme})
 --[no-]launch-logo  show or skip the two-second launch animation
 --[no-]notifications  enable or disable terminal notifications (default on)
 

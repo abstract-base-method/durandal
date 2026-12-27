@@ -21,10 +21,12 @@ function preview(text: string, width: number): string {
 
 export function toolRows(line: ToolLine, width: number, expanded: boolean): string[] {
   const { agent, name, args, text, status, order } = line;
-  const title = style.clean(` ${expanded ? "▾" : "▸"} #${order} ${agent} · ${name} ${status}`);
+  const index = style.dim(style.clean(` ${expanded ? "▾" : "▸"} #${order} ${agent} · `));
+  const color = status === "error" ? style.signal : status === "running" ? style.accent : style.dim;
+  const title = `${index + style.heading(style.clean(name))} ${color(status)}`;
   const heading = line.intelligentlyApproved
-    ? style.dim(`${title} · `) + style.success("intelligently approved")
-    : style.dim(title);
+    ? title + style.dim(" · ") + style.brand("intelligently approved")
+    : title;
   if (!expanded) {
     const available = width - visibleWidth(heading) - 4;
     const inputs = preview(JSON.stringify(args), Math.floor(available / 2));

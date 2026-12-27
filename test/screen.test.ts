@@ -14,6 +14,57 @@ class TestScreen extends TuiAltScreen {
   }
 }
 
+test("workspace shortcuts reflect the active model and give way to drafts, menus and history", (t: TestContext): void => {
+  const tui = new TestScreen(new VirtualTerminal());
+  const screen = new Screen(tui, "notes", "ask", "/tmp/\u202eproject\n\x1b]52;c;YQ==\x07");
+  tui.start();
+  t.after((): void => tui.stop());
+  const frame = (): string => tui.frame().join("\n");
+  const setup = frame();
+  assert.match(setup, /WORKSPACE {2}project/);
+  assert.match(setup, /\/login +Connect a provider/);
+  assert.doesNotMatch(tui.getScreenLines().join(""), /\u202e|]52;/);
+  screen.model = "provider/model";
+  screen.transcript.setHistory([{ role: "developer", agent: "root", path: "AGENTS.md", text: "" }]);
+  const connected = frame();
+  assert.match(connected, /instructed by AGENTS.md/);
+  assert.match(connected, /\/goal +Set a goal/);
+  assert.doesNotMatch(connected, /\/login/);
+  screen.showPicker("effort", ["off", "low"]);
+  assert.doesNotMatch(frame(), /WORKSPACE/);
+  screen.clearInput();
+  screen.composer.editor.setText("Draft");
+  assert.doesNotMatch(frame(), /WORKSPACE/);
+  screen.composer.editor.setText("");
+  screen.transcript.setHistory([{ role: "user", text: "Sent" }]);
+  assert.doesNotMatch(frame(), /WORKSPACE/);
+  screen.transcript.setHistory([]);
+  assert.match(frame(), /WORKSPACE/);
+});
+
+test("a narrow monochrome screen keeps permissions, selection and complete shortcut labels visible", (t: TestContext): void => {
+  class NarrowTerminal extends VirtualTerminal {
+    override get columns(): number {
+      return 36;
+    }
+  }
+  const env = { ...process.env, NO_COLOR: "1" };
+  Reflect.deleteProperty(env, "FORCE_COLOR");
+  t.mock.property(process, "env", env);
+  const tui = new TestScreen(new NarrowTerminal());
+  const screen = new Screen(tui, "long-session-name", "allow-all");
+  screen.model = "provider/long-model-name";
+  tui.start();
+  t.after((): void => tui.stop());
+  const rows = tui.frame();
+  assert.match(rows[0] ?? "", /allow-all.*provider/);
+  assert.doesNotMatch(rows.join("\n"), /WORKSPACE/);
+  assert.match(rows.at(-1)?.trimEnd() ?? "", /Ctrl\+M model$/);
+  screen.showPicker("effort", ["off", "low"]);
+  assert.match(tui.frame().join("\n"), /› off ✓/);
+  assert.ok(tui.getScreenLines().every((line: string): boolean => visibleWidth(line) <= 36));
+});
+
 test("only the transcript scrolls and incoming text preserves a manual scroll position", (t: TestContext): void => {
   const tui = new TestScreen(new VirtualTerminal());
   const screen = new Screen(tui, "test");

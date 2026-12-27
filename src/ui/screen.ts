@@ -1,16 +1,16 @@
-import { type TuiAltScreen, truncateToWidth, VStack, visibleWidth } from "@earendil-works/pi-tui";
+import { type TuiAltScreen, truncateToWidth, VStack } from "@earendil-works/pi-tui";
 import type { Chat, Prompt } from "../chat/session.ts";
 import type { Setting } from "../commands/index.ts";
 import { AgentBrowser } from "./agent-browser.ts";
 import { Commands } from "./commands.ts";
 import { Composer } from "./composer.ts";
 import { FileCompletion } from "./file-completion.ts";
+import { headerRows } from "./header.ts";
 import { Picker } from "./picker.ts";
 import { statusRows } from "./status.ts";
 import { style } from "./style.ts";
 import { Transcript } from "./transcript.ts";
-
-const { accent, bold, clean, dim } = style;
+import { workspace } from "./workspace.ts";
 
 export class Screen {
   agents: AgentBrowser | undefined;
@@ -48,30 +48,25 @@ export class Screen {
     this.composer = new Composer(tui);
     this.files = new FileCompletion(cwd, (): void => tui.requestRender());
     const header = {
-      render: (width: number): string[] => {
-        const mode = this.mode === "allow-all" ? style.warning(this.mode) : dim(this.mode);
-        const prefix = ` ${style.success("›_")} ${style.heading(bold("Durandal"))}  ${dim("·")}  ${mode}  `;
-        const effort = this.model ? dim(` · effort ${this.effort}`) : "";
-        const suffix = `${effort}  ${dim(this.session)}`;
-        const available = Math.max(1, width - visibleWidth(prefix + suffix));
-        const model = this.model
-          ? accent(truncateToWidth(clean(this.model), available))
-          : dim("No model selected");
-        const first = truncateToWidth(`${prefix}${model}${suffix}`, width);
-        const rule = style.rule("─".repeat(width));
-        const rows = [first];
-        if (this.decisionModel) {
-          const source = this.decisionSource ? dim(` · ${this.decisionSource}`) : "";
-          const decision = dim(" Decision model · ") + accent(clean(this.decisionModel)) + source;
-          rows.push(truncateToWidth(decision, width));
-        }
-        if (this.title) rows.push(truncateToWidth(` ${bold(this.title)}`, width));
-        rows.push(rule);
-        if (rows.length < 3) rows.push("");
-        return rows;
-      },
+      render: (width: number): string[] =>
+        headerRows(width, this, this.session, this.title, this.decisionSource),
       invalidate: (): void => {},
     };
+    const showWorkspace = ({ width, height }: { width: number; height: number }): boolean =>
+      width >= 38 &&
+      height >= 18 &&
+      !this.transcript.hasConversation &&
+      !(this.notice && this.model) &&
+      !this.turn &&
+      !this.help &&
+      !this.picker &&
+      !this.composer.editor.getText() &&
+      !tui.hasOverlay();
+    const start = {
+      render: (width: number): string[] => workspace(width, cwd, Boolean(this.model)),
+      invalidate(): void {},
+    };
+    const spacer = { render: (): string[] => [], invalidate(): void {} };
     const composer = {
       render: (width: number): string[] =>
         this.renderComposer(width, tui.terminal.rows, tui.hasOverlay()),
@@ -84,6 +79,8 @@ export class Screen {
         visible: ({ height }: { height: number }): boolean => height >= 10,
       },
       { component: this.scroll, basis: 0, grow: 1, minSize: 1 },
+      { component: start, basis: "auto", visible: showWorkspace },
+      { component: spacer, basis: 0, grow: 2, visible: showWorkspace },
       { component: composer, basis: "auto", shrink: 1, minSize: 1 },
     ]);
     tui.setLayoutRoot(this.layout);
@@ -91,7 +88,8 @@ export class Screen {
   }
 
   setTitle(text: string): void {
-    const title = clean(text)
+    const title = style
+      .clean(text)
       .replace(/\p{Bidi_Control}/gu, "")
       .replace(/\s+/gu, " ")
       .trim();
