@@ -7,6 +7,7 @@ import {
 } from "@earendil-works/pi-ai/models";
 import type { Agent, Conversation, ModelRef } from "@earendil-works/pi-durable";
 import { ModelCatalog } from "./catalog.ts";
+import type { DecisionModel } from "./decision-model.ts";
 import type { ChatOptions } from "./options.ts";
 import type { Chat } from "./session.ts";
 import type { SessionStore } from "./session-store.ts";
@@ -18,19 +19,27 @@ interface Choice {
 
 export class ModelSelection {
   private readonly models: Models;
+  private readonly decision: DecisionModel;
   private readonly store: SessionStore | undefined;
   private pending: Choice | undefined;
   private catalog: ModelCatalog;
   current: Choice | undefined;
 
-  private constructor(models: Models, catalog: ModelCatalog, store?: SessionStore) {
+  private constructor(
+    models: Models,
+    catalog: ModelCatalog,
+    decision: DecisionModel,
+    store?: SessionStore,
+  ) {
     this.models = models;
+    this.decision = decision;
     this.catalog = catalog;
     this.store = store;
   }
 
   static async load(
     models: Models,
+    decision: DecisionModel,
     options: ChatOptions,
     saved: Agent | undefined,
     store: SessionStore | undefined,
@@ -48,10 +57,11 @@ export class ModelSelection {
       if (explicit || !recent) throw error;
       catalog = await ModelCatalog.load(models, options.defaultModel);
     }
-    const selection = new ModelSelection(models, catalog, store);
+    const selection = new ModelSelection(models, catalog, decision, store);
     const preferred = recent && catalog.has(recent.name) ? recent.name : undefined;
     const model =
       saved?.model ?? catalog.select(options.model ?? preferred ?? options.defaultModel);
+    await decision.select(model?.provider, options.signal);
     if (!model) return selection;
 
     const name = ModelCatalog.nameOf(model);
@@ -81,6 +91,7 @@ export class ModelSelection {
 
   async refresh(): Promise<void> {
     this.catalog = await ModelCatalog.load(this.models);
+    await this.decision.select(this.current?.model.provider);
   }
 
   get names(): string[] {
@@ -118,6 +129,8 @@ export class ModelSelection {
   async apply(root: Conversation | undefined): Promise<void> {
     while (this.pending) {
       const choice = this.pending;
+      if (choice.model.provider !== this.current?.model.provider)
+        await this.decision.select(choice.model.provider);
       if (root) await root.configure(choice, ctx);
       this.current = choice;
       if (choice === this.pending) this.pending = undefined;

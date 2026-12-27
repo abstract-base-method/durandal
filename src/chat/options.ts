@@ -6,6 +6,7 @@ export interface ChatOptions {
   maxConcurrentCompletions?: number;
   model?: string | undefined;
   defaultModel?: string | undefined;
+  decisionModel?: string | undefined;
   permissions?: Policy;
   hooks?: ChatHooks;
   tools?: readonly ToolRegistration[];

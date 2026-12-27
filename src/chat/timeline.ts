@@ -1,6 +1,7 @@
 import { dirname } from "node:path";
+import type { ToolTimeline } from "@durandal/hooks";
 import { agentInstructions, type InstructionFile } from "@durandal/tools";
-import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
+import { type Context, BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import { copyJson } from "@earendil-works/chord/json";
 import { contentText } from "@earendil-works/pi-ai";
 import {
@@ -13,7 +14,6 @@ import {
   type ToolDiagnostic,
   type ToolExecutionResult,
   type ToolHookCall,
-  type ToolHooks,
   type Tx,
 } from "@earendil-works/pi-durable";
 import { agentId } from "./agent-id.ts";
@@ -70,7 +70,12 @@ export class Timeline {
     call: ToolHookCall,
     api: HookApi,
     result?: ToolExecutionResult,
+    intelligentlyApproved?: true,
   ): Promise<undefined> {
+    // Nested calls already have individual lines, with the approved arguments.
+    const { calls } = call.arguments;
+    if (call.name === "use" && Array.isArray(calls) && (!result || result.output?.length))
+      return undefined;
     const output = contentText(result?.output ?? []);
     const diagnostics = result?.diagnostics
       ?.map((diagnostic: ToolDiagnostic): string => diagnostic.message)
@@ -82,11 +87,12 @@ export class Timeline {
         : output || diagnostics || "";
     // The root sees mirrored child calls without the child's assistant entry.
     const live =
-      api.conversationId === this.root?.id || call.parent
+      api.conversationId === this.root?.id
         ? undefined
         : await api.snapshot(LiveDoc, api.conversationId, ctx);
     const data: ToolEvent = {
       task: api.taskId,
+      ...(intelligentlyApproved && { intelligentlyApproved }),
       ...(live?.run && live.tools && live.tools.length > 1 ? { group: live.run.taskId } : {}),
       agent: agentId(api.conversationId),
       name: call.name,
@@ -98,8 +104,13 @@ export class Timeline {
     return undefined;
   }
 
-  readonly hooks: ToolHooks = {
-    beforeTool: (call: ToolHookCall, api: HookApi): Promise<undefined> => this.record(call, api),
+  readonly hooks: ToolTimeline = {
+    beforeTool: (
+      call: ToolHookCall,
+      api: HookApi,
+      _context: Context,
+      approved?: true,
+    ): Promise<undefined> => this.record(call, api, undefined, approved),
     afterTool: (
       call: ToolHookCall,
       result: ToolExecutionResult,

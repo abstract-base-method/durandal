@@ -13,14 +13,18 @@ import { createDirectory } from "./create-directory/index.ts";
 import { execContainer } from "./exec-container/index.ts";
 import { extractContainerFiles } from "./extract-container-files/index.ts";
 import { launchContainer } from "./launch-container/index.ts";
+import { list } from "./list.ts";
 import { listContainers } from "./list-containers/index.ts";
 import { listDirectory } from "./list-directory/index.ts";
 import { type Questions, questionTool } from "./question/index.ts";
 import { readContent } from "./read-content/index.ts";
 import { readFile } from "./read-file/index.ts";
+import { search } from "./search.ts";
 import { searchDirectory } from "./search-directory/index.ts";
 import { stopContainer } from "./stop-container/index.ts";
 import { subagent, type Transit } from "./subagent/index.ts";
+import { use } from "./use/index.ts";
+import type { RunBatch } from "./use/invoke.ts";
 import { writeContent } from "./write-content/index.ts";
 import { writeFile } from "./write-file/index.ts";
 
@@ -85,4 +89,23 @@ export async function discoverTools(
   return containerTools.map(
     (tool: OptionalTool<ContainerRuntime>): ToolRegistration => tool.register(runtime),
   );
+}
+
+const discoveryNames = new Set([search.name, list.name, "use"]);
+
+export function isDiscoveryTool(name: string): boolean {
+  return discoveryNames.has(name);
+}
+
+export function withDiscovery(
+  tools: readonly ToolRegistration[],
+  batch: RunBatch,
+): readonly ToolRegistration[] {
+  const nested: ToolRegistration[] = [];
+  for (const tool of tools) {
+    if (isDiscoveryTool(tool.name)) throw new Error(`Reserved discovery tool name: ${tool.name}`);
+    if (tool.callers && !tool.callers.includes("tools")) continue;
+    nested.push({ ...tool, callers: ["tools"] });
+  }
+  return [search, list, use(batch), ...nested];
 }

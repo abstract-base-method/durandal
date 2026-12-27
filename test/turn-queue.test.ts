@@ -1,15 +1,79 @@
 import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
 import { setImmediate } from "node:timers/promises";
+import { type FauxResponseFactory, fauxAssistantMessage } from "@earendil-works/pi-ai";
 import { MemoryStorage } from "@earendil-works/pi-durable";
 import { stripTerminalSequences, TuiAltScreen } from "@earendil-works/pi-tui";
 import type { Line } from "../src/chat/line.ts";
 import { openChat } from "../src/chat.ts";
 import { Screen } from "../src/ui/screen.ts";
 import { TerminalStatus } from "../src/ui/terminal-status.ts";
+import { ThemedTui } from "../src/ui/theme/themed-tui.ts";
 import { createTurnQueue } from "../src/ui/turn-queue.ts";
 import { fauxModels } from "./faux-models.ts";
 import { VirtualTerminal } from "./virtual-terminal.ts";
+
+test("titles use resumed history and the selected model without blocking or entering chat", {
+  timeout: 5000,
+}, async (t: TestContext): Promise<void> => {
+  const { models, faux } = fauxModels({ models: [{ id: "first" }, { id: "second" }] });
+  const chat = await openChat(new MemoryStorage(), models);
+  t.after((): Promise<void> => chat.close());
+  const release = Promise.withResolvers<void>();
+  const requests: string[] = [];
+  const signals: (AbortSignal | undefined)[] = [];
+  const title: FauxResponseFactory = async (context, options, _state, model) => {
+    requests.push(`${model.id} ${JSON.stringify(context.messages)}`);
+    signals.push(options?.signal);
+    if (requests.length === 1) {
+      await release.promise;
+      return fauxAssistantMessage("Outdated title");
+    }
+    return fauxAssistantMessage("Revised title");
+  };
+  faux.setResponses([
+    fauxAssistantMessage("Earlier reply"),
+    title,
+    fauxAssistantMessage("Latest reply"),
+    title,
+  ]);
+  await chat.send("Original task");
+  const initial = await chat.history();
+  const tui = new ThemedTui(new VirtualTerminal(), undefined);
+  const screen = new Screen(tui, chat.session);
+  using status = new TerminalStatus(tui.terminal, false);
+  tui.start();
+  t.after((): void => tui.stop({ preserveScreen: true }));
+  const turns = await createTurnQueue(tui, screen, chat, status, (error: unknown): void =>
+    assert.fail(String(error)),
+  );
+  t.after((): void => {
+    release.resolve();
+    turns.close();
+  });
+  await t.waitFor((): void => assert.equal(requests.length, 1));
+  assert.match(requests[0] ?? "", /^first .*session title.*Original task.*Earlier reply/);
+  assert.doesNotMatch(requests[0] ?? "", /AGENTS.md|toolsAdded/);
+  await chat.selectModel(`${faux.provider.id}/second`);
+  turns.send({ kind: "message", text: "Follow up" });
+  await t.waitFor((): void => {
+    tui.renderNow();
+    assert.match(stripTerminalSequences(tui.getScreenLines()[1] ?? ""), /Revised title/);
+  });
+  assert.match(requests[1] ?? "", /^second .*Original task.*Follow up.*Latest reply/);
+  assert.equal(signals[0]?.aborted, true);
+  release.resolve();
+  await setImmediate();
+  tui.renderNow();
+  assert.doesNotMatch(tui.getScreenLines().join("\n"), /Outdated title/);
+  assert.deepEqual(await chat.history(), [
+    ...initial,
+    { role: "user", text: "Follow up" },
+    { role: "assistant", text: "Latest reply" },
+  ]);
+  turns.close();
+  assert.equal(signals[1]?.aborted, true);
+});
 
 test("late tool history cannot replace a newer view of the same turn", async (t: TestContext): Promise<void> => {
   const { models } = fauxModels();

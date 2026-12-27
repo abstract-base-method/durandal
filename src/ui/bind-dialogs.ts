@@ -4,6 +4,7 @@ import type { TuiAltScreen } from "@earendil-works/pi-tui";
 import { agentId } from "../chat/agent-id.ts";
 import type { Chat } from "../chat/session.ts";
 import { requestApproval } from "./approval.ts";
+import { chooseDecisionModel } from "./choose-decision-model.ts";
 import { requestAnswers } from "./questions/request-answers.ts";
 import type { TerminalStatus } from "./terminal-status.ts";
 
@@ -31,10 +32,15 @@ export function bindDialogs(tui: TuiAltScreen, chat: Chat, status: TerminalStatu
     );
   const previousQuestion = chat.questions.prompt;
   const previousApproval = chat.permissions.prompt;
+  const previousSelection = chat.decisionSelection.prompt;
+  const choose: NonNullable<Chat["decisionSelection"]["prompt"]> = (names, source) =>
+    enqueue((): Promise<string | undefined> => chooseDecisionModel(tui, names, source));
+  chat.decisionSelection.prompt = choose;
   chat.questions.prompt = ask;
   chat.permissions.prompt = approve;
   return (): void => {
     chat.questions.prompt = previousQuestion;
     chat.permissions.prompt = previousApproval;
+    chat.decisionSelection.prompt = previousSelection;
   };
 }

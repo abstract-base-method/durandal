@@ -6,14 +6,13 @@ import {
   type AssistantMessage,
   contentText,
   fauxAssistantMessage,
-  fauxToolCall,
   type TranscriptContext,
 } from "@earendil-works/pi-ai";
 import { MemoryStorage } from "@earendil-works/pi-durable";
 import { stripTerminalSequences, TuiAltScreen } from "@earendil-works/pi-tui";
 import { openChat } from "../src/chat.ts";
 import { requestAnswers } from "../src/ui/questions/request-answers.ts";
-import { fauxModels } from "./faux-models.ts";
+import { fauxModels, fauxUse } from "./faux-models.ts";
 import { VirtualTerminal } from "./virtual-terminal.ts";
 
 const batch: Question[] = [
@@ -33,8 +32,8 @@ test("multiple question calls in one turn reach the terminal sequentially", asyn
   faux.appendResponses([
     fauxAssistantMessage(
       [
-        fauxToolCall("question", { questions: [{ type: "boolean", question: "Publish?" }] }),
-        fauxToolCall("question", { questions: [{ type: "text", question: "Project name?" }] }),
+        fauxUse("question", { questions: [{ type: "boolean", question: "Publish?" }] }),
+        fauxUse("question", { questions: [{ type: "text", question: "Project name?" }] }),
       ],
       { stopReason: "toolUse" },
     ),

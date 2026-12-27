@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { sandboxAssets } from "./sandbox-assets.ts";
 
 const { npm_package_version, GITHUB_REPOSITORY, GITHUB_REF_NAME } = process.env;
 const version = process.argv[2] ?? npm_package_version;
@@ -16,6 +17,7 @@ execFileSync("bun", [
   "build",
   "--target=node",
   "--conditions=development",
+  sandboxAssets(),
   "--banner=#!/usr/bin/env node",
   "--outfile",
   executable,

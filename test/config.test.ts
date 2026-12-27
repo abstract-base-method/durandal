@@ -252,6 +252,7 @@ test("the example leaves defaults intact and documents every setting", (t: TestC
   ]);
   assert.deepEqual(loadConfig({ HOME: home }, cwd), {
     model: "openai/gpt-4.1-mini",
+    decisionModel: "openai/gpt-6-luna",
     session: "notes",
     theme: "eldritch",
     launchLogo: defaults.launchLogo,
@@ -308,4 +309,23 @@ test("allow-from-base parses in configuration, CLI and per-tool rules", (t: Test
   assert.deepEqual(options({}, ["--permissions", "allow-from-base"]).permissions, {
     mode: "allow-from-base",
   });
+});
+
+test("intelligent is a launch mode in configuration and CLI", (t: TestContext): void => {
+  const { options, local } = fixture(t);
+  assert.deepEqual(options({}, ["--permissions", "intelligent"]).permissions, {
+    mode: "intelligent",
+  });
+  local('permissions = "intelligent"');
+  assert.deepEqual(options().permissions, { mode: "intelligent" });
+});
+
+test("CLI decision model overrides configuration without changing the chat model", (t: TestContext): void => {
+  const { options, local } = fixture(t);
+  local('model = "openai/gpt-4.1-mini"\ndecisionModel = "openai/gpt-6-luna"');
+  assert.equal(options().decisionModel, "openai/gpt-6-luna");
+  const cli = options({}, ["--decision-model", "gpt-6-luna"]);
+  assert.equal(cli.decisionModel, "gpt-6-luna");
+  assert.equal(cli.defaultModel, "openai/gpt-4.1-mini");
+  assert.throws((): Options => options({}, ["--decision-model", " "]), /decision-model/);
 });

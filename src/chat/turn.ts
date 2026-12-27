@@ -42,8 +42,10 @@ export class TurnRunner {
     try {
       if (turn.kind === "new") {
         await this.conversation.newSession();
+        await this.conversation.runtime.decision.ensure();
         return;
       }
+      await this.conversation.runtime.decision.ensure();
       if (turn.kind === "resume") {
         await this.conversation.root?.waitForIdle(ctx);
         return;
@@ -66,6 +68,7 @@ export class TurnRunner {
       }
     } finally {
       try {
+        this.conversation.runtime.decision.validate();
         await selection.apply(this.conversation.root);
       } finally {
         this.current = undefined;

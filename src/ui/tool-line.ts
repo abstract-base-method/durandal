@@ -17,7 +17,10 @@ function preview(text: string, width: number): string {
 
 export function toolRows(line: ToolLine, width: number, expanded: boolean): string[] {
   const { agent, name, args, text, status, order } = line;
-  const heading = ` ${expanded ? "▾" : "▸"} #${order} ${agent} · ${name} ${status}`;
+  const title = style.clean(` ${expanded ? "▾" : "▸"} #${order} ${agent} · ${name} ${status}`);
+  const heading = line.intelligentlyApproved
+    ? style.dim(`${title} · `) + style.success("intelligently approved")
+    : style.dim(title);
   if (!expanded) {
     const available = width - visibleWidth(heading) - 4;
     const inputs = preview(JSON.stringify(args), Math.floor(available / 2));
@@ -25,7 +28,7 @@ export function toolRows(line: ToolLine, width: number, expanded: boolean): stri
       text || (status === "running" ? "…" : "∅"),
       available - visibleWidth(inputs),
     );
-    return [style.dim(truncateToWidth(style.clean(`${heading} ${inputs} → ${output}`), width))];
+    return [truncateToWidth(heading + style.dim(` ${inputs} → ${output}`), width)];
   }
   const json = JSON.stringify(
     { arguments: args, result: status === "running" ? null : decode(text) },
@@ -33,7 +36,7 @@ export function toolRows(line: ToolLine, width: number, expanded: boolean): stri
     2,
   );
   return [
-    style.dim(truncateToWidth(style.clean(heading), width)),
+    truncateToWidth(heading, width),
     ...wrapTextWithAnsi(style.clean(json), Math.max(1, width - 3)).map((row: string): string =>
       style.dim(`   ${row}`),
     ),

@@ -1,68 +1,84 @@
 # Durandal commands
 
-Use slash commands inside a chat. Use [command-line options](#command-line-options) in your shell when you start Durandal.
+Use [slash commands](#slash-commands) and [shortcuts](#keyboard-shortcuts) in a chat. Pass [command-line options](#command-line-options) to `durandal` in your shell.
 
 ## Slash commands
 
-Type `/` at the start of a prompt to see available commands. Keep typing to narrow the list, use **↑** and **↓** to highlight a command, then press **Enter** to run it or **Tab** to complete its name and add an argument.
+Type `/` at the start of a prompt, then type to filter. Use **↑** and **↓** to select a command. Press **Enter** to run it or **Tab** to complete its name before adding an argument.
 
-Square brackets mark optional arguments. In a picker, press **Enter** to confirm or **Esc** to cancel.
+Brackets mark optional arguments. In a picker, press **Enter** to confirm or **Esc** to cancel.
 
-| Command               | What it does                                                                                                                                        | During a turn |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
-| `/login [query]`      | Connect a provider or subscription. The query filters the sign-in options.                                                                          | No            |
-| `/model [query]`      | Open the model picker, optionally filtered by the query. Switching models keeps the chat history.                                                   | Yes           |
-| `/effort [level]`     | Choose a reasoning level or set one directly, such as `/effort high`. Available levels depend on the model.                                         | Yes           |
-| `/permissions [mode]` | Choose a [tool access mode](hooks.md#configure-tool-access) or set one directly, such as `/permissions ask`. This affects only the current session. | Yes           |
-| `/goal <request>`     | Work on a request until a reviewer confirms completion or reports a blocker. With no request, leave `/goal ` in the editor for you to finish.       | Yes           |
-| `/agents`             | Browse the agent tree and read child conversations. Press **←** to return to the main chat.                                                         | Yes           |
-| `/new`                | Start a new session with a generated name. Keep the model and effort, restore launch permissions, and drop session grants.                          | No            |
-| `/clear`              | Reset the active context without changing the session name or permissions.                                                                          | No            |
-| `/help`               | Show commands and shortcuts.                                                                                                                        | No            |
-| `/quit`               | Exit and print the resume command if the session was saved.                                                                                         | No            |
+| Command               | Action                                                                                                           | During a turn? |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------- | -------------- |
+| `/login [query]`      | Connect a provider or subscription. Use the query to filter sign-in options.                                     | No             |
+| `/model [query]`      | Pick a model without losing chat history. Use the query to filter models.                                        | Yes            |
+| `/effort [level]`     | Pick a reasoning level or set it directly, e.g. `/effort high`. Levels vary by model.                            | Yes            |
+| `/permissions [mode]` | Pick a [tool access mode](hooks.md#configure-tool-access) or set it for this session, e.g. `/permissions ask`.   | Yes            |
+| `/goal <request>`     | Work until a reviewer confirms completion or reports a blocker.                                                  | Yes            |
+| `/agents`             | Browse the agent tree and read child chats. Press **←** to return to the main chat.                              | Yes            |
+| `/new`                | Start a new session. Keep the model and effort, restore launch permissions, and drop session grants and denials. | No             |
+| `/clear`              | Reset the active context. Keep the session name and permissions.                                                 | No             |
+| `/help`               | Show commands and shortcuts.                                                                                     | No             |
+| `/quit`               | Exit and print the resume command for a saved session.                                                           | No             |
 
 ### While Durandal is working
 
-Model and effort changes take effect on the next turn. New prompts and goals wait in the queue. For example, while Durandal investigates a bug, you can queue a follow-up with a concrete completion check:
+Model and effort changes apply on the next turn. New prompts and goals wait in the queue. For example, while Durandal investigates a bug, queue a fix:
 
 ```text
-/goal Fix the retry bug and add a regression test that checks the final error message.
+/goal Fix the retry bug and add a regression test for the final error message.
 ```
 
-Press **Esc** in the main chat to interrupt the current turn. This also cancels queued prompts and goals. Press **↑** to recall them for editing or resubmission.
+Typing `/goal` alone leaves the command in the editor for you to finish.
 
-### Terminal notifications
+**Esc** in the main chat interrupts the current turn **and cancels queued prompts and goals**. Press **↑** to recall and edit them.
 
-Ghostty, iTerm2 and other terminals that support OSC 9 can notify you when a question or tool approval opens and when the last queued turn completes successfully. A batch of questions sends one notification. Notifications never include chat text or tool arguments. Your terminal and OS control whether alerts appear, including when the window has focus.
+### Inspect tool calls
 
-Use `--no-notifications` or set `notifications = false` in `durandal.toml` to silence these alerts. Terminals such as Rex can also display program status (OSC 7501) while Durandal works, waits for input or finishes. This is detected separately; set `PI_PROGRAM_STATUS=0` to disable it.
+Tool calls appear as they run. When the turn ends, the timeline replaces them with a summary showing the call count and total turn duration. Click the summary to show the calls, then click a call to inspect its arguments and result. Click the summary again to hide the calls. Starting a new turn collapses all open summaries.
 
 ### Keyboard shortcuts
 
-- **Ctrl+M** opens the model picker. **Ctrl+T** opens the effort picker.
-- **Ctrl+O** inspects tool calls. Use **↑** and **↓** to move between calls and **Esc** to return to the chat.
-- **Alt+Enter** inserts a line break. **Ctrl+G** opens the prompt in an external editor.
-- Type `$` followed by part of a filename and press **Tab** to insert the selected path.
+| Keys                                 | Action                                                                  |
+| ------------------------------------ | ----------------------------------------------------------------------- |
+| **Ctrl+M**                           | Choose a model.                                                         |
+| **Ctrl+T**                           | Choose a reasoning level.                                               |
+| **Ctrl+O**                           | Inspect tool calls. Move with **↑** and **↓**. Press **Esc** to return. |
+| **Alt+Enter**                        | Insert a line break.                                                    |
+| **Ctrl+G**                           | Open the prompt in an external editor.                                  |
+| `$` + partial filename, then **Tab** | Insert the selected path.                                               |
+
+### Terminal notifications
+
+Terminals that support OSC 9, including Ghostty and iTerm2, can alert you when:
+
+- Durandal needs an answer or tool approval. A batch of questions sends one alert.
+- The last queued turn finishes successfully.
+
+Alerts omit chat text and tool arguments. Your terminal and OS decide when to show them, including while the window has focus. Disable alerts with `--no-notifications` or `notifications = false` in `durandal.toml`.
+
+Some terminals, such as Rex, also show whether Durandal is working, waiting for input, or done (OSC 7501). Set `PI_PROGRAM_STATUS=0` to disable this status separately.
 
 ## Command-line options
 
-Run `durandal` from your project directory. For example, to open a named session and ask before tool calls:
+Run `durandal` from your project directory. For example, start or resume `retry-fix` with manual approval:
 
 ```sh
 durandal --session retry-fix --permissions ask
 ```
 
-| Option                                 | What it does                                                                                                                     |
-| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `-h`, `--help`                         | Print usage and available settings.                                                                                              |
-| `--list`                               | List available models.                                                                                                           |
-| `-m`, `--model <provider/id>`          | Start with a model from `durandal --list`.                                                                                       |
-| `-s`, `--session <name>`               | Start or resume a named session.                                                                                                 |
-| `--permissions <mode>`                 | Set the launch permission mode. The default is `by-tool`.                                                                        |
-| `--tool <name>=<rule>`                 | Set a rule for one tool in `by-tool` mode. Repeat for additional tools. See [tool access rules](hooks.md#configure-tool-access). |
-| `--max-concurrent-completions <count>` | Limit simultaneous model calls. Use a positive integer (default `10`).                                                           |
-| `--theme <name>`                       | Select a built-in or custom theme.                                                                                               |
-| `--launch-logo`, `--no-launch-logo`    | Show or skip the launch animation.                                                                                               |
-| `--[no-]notifications`                 | Enable or disable desktop notifications through the terminal (default on).                                                       |
+Flags override [configuration files and environment settings](setup.md#configure-durandal).
 
-Command-line options override [configuration files and environment settings](setup.md#configure-durandal).
+| Option                                  | Action                                                                                                    |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `-h`, `--help`                          | Print usage and settings.                                                                                 |
+| `--list`                                | List available models.                                                                                    |
+| `-m`, `--model <provider/id>`           | Start with a model from `durandal --list`.                                                                |
+| `-s`, `--session <name>`                | Start or resume a named session.                                                                          |
+| `--permissions <mode>`                  | Set the launch permission mode (default: `by-tool`).                                                      |
+| `--tool <name>=<rule>`                  | Set a [tool rule](hooks.md#configure-tool-access) in `by-tool` mode. Repeat for other tools.              |
+| `--decision-model <provider/id>`        | Skip the picker and set the review model for [intelligent permissions](hooks.md#intelligent-permissions). |
+| `--max-concurrent-completions <count>`  | Limit simultaneous model calls. Use a positive integer (default: `10`).                                   |
+| `--theme <name>`                        | Select a built-in or custom theme.                                                                        |
+| `--launch-logo`, `--no-launch-logo`     | Show or skip the launch animation.                                                                        |
+| `--notifications`, `--no-notifications` | Enable or disable terminal notifications (default: on).                                                   |

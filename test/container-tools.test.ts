@@ -201,7 +201,7 @@ test("boot skips fully denied platforms and registers only permitted tools", asy
     discoverTools: true,
     permissions: parsePolicy("deny-all"),
   });
-  assert.match(await disabled.invoke("list_containers", {}), /list_containers is not available/);
+  assert.match(await disabled.invoke("list_containers", {}), /use is not available/);
   const rules = [
     "list_containers",
     "launch_container",
@@ -224,7 +224,7 @@ test("boot skips fully denied platforms and registers only permitted tools", asy
   chat.permissions.setMode("by-tool");
   assert.match(await invoke("exec_container", args), /exec_container is not available/);
   chat.permissions.setMode("deny-all");
-  assert.match(await invoke("list_containers", {}), /list_containers is not available/);
+  assert.match(await invoke("list_containers", {}), /use is not available/);
 });
 
 test("invalid arguments cannot introduce flags, extra mounts or host commands", async (t: TestContext): Promise<void> => {

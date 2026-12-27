@@ -1,6 +1,6 @@
 import type { TuiAltScreen } from "@earendil-works/pi-tui";
 import type { Line } from "../chat/line.ts";
-import type { Chat, Prompt } from "../chat/session.ts";
+import { type Chat, DecisionModelError, type Prompt } from "../chat/session.ts";
 import { setupHint } from "../chat/setup-hint.ts";
 import type { Screen } from "./screen.ts";
 import type { TerminalStatus } from "./terminal-status.ts";
@@ -9,6 +9,7 @@ type Work = Prompt | { kind: "new" } | { kind: "reset" } | { kind: "resume" };
 
 interface TurnQueue {
   send(prompt: Prompt): void;
+  refreshTitle(): void;
   newSession(): void;
   reset(): void;
   abort(): void;
@@ -28,6 +29,23 @@ export async function createTurnQueue(
   let history = await chat.history();
   let interrupted = false;
   let revision = 0;
+  let titleRequest: AbortController | undefined;
+  let closed = false;
+
+  function refreshTitle(): void {
+    if (closed || !chat.model) return;
+    titleRequest?.abort();
+    titleRequest = new AbortController();
+    const signal = AbortSignal.any([titleRequest.signal, AbortSignal.timeout(15000)]);
+    chat
+      .requestTitle(history, signal)
+      .then((title: string | undefined): void => {
+        if (!signal.aborted && title) screen.setTitle(title);
+      })
+      .catch((): void => {
+        // A title is optional. Keep the last one if the provider fails.
+      });
+  }
 
   function refresh(): void {
     screen.syncSettings(chat);
@@ -58,10 +76,15 @@ export async function createTurnQueue(
 
   async function run(work: Work): Promise<void> {
     interrupted = false;
+    if (work.kind === "new" || work.kind === "reset") titleRequest?.abort();
     let failed = false;
     const isPrompt = work.kind === "message" || work.kind === "goal";
-    if (isPrompt) status.setTurn("working");
-    screen.turn = { started: Date.now(), reviewing: false, pending };
+    if (isPrompt) {
+      transcript.startTurn();
+      status.setTurn("working");
+    }
+    const started = Date.now();
+    screen.turn = { started, reviewing: false, pending };
     screen.notice = "";
     let ticks = 0;
     const timer = setInterval((): void => {
@@ -71,14 +94,21 @@ export async function createTurnQueue(
     try {
       await execute(work);
     } catch (error) {
+      if (error instanceof DecisionModelError) throw error;
       failed = true;
       screen.warn(error);
     } finally {
       clearInterval(timer);
+      const duration = Date.now() - started;
       history = await chat.history();
       screen.turn = undefined;
       screen.agents?.refresh();
       refresh();
+      if (isPrompt) transcript.finishTurn(duration);
+    }
+    if (!failed && !interrupted) {
+      if (work.kind === "new" || work.kind === "reset") screen.setTitle("");
+      refreshTitle();
     }
     if ((interrupted || failed) && pending.length) {
       const count = pending.length;
@@ -119,6 +149,7 @@ export async function createTurnQueue(
   if (chat.model) run({ kind: "resume" }).catch(fail);
 
   return {
+    refreshTitle,
     send(prompt: Prompt): void {
       const draft = prompt.kind === "goal" ? `/goal ${prompt.text}` : prompt.text;
       if (!chat.model) {
@@ -143,6 +174,8 @@ export async function createTurnQueue(
       chat.abort().catch(screen.warn);
     },
     close(): void {
+      closed = true;
+      titleRequest?.abort();
       revision++;
       stopHistory();
       stopStream();

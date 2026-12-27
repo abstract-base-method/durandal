@@ -3,6 +3,14 @@ import type { Questions } from "@durandal/tools/questions";
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import type { Line } from "./line.ts";
 
+export class DecisionModelError extends Error {}
+
+export interface DecisionSelection {
+  readonly source: string | undefined;
+  prompt: ((models: readonly string[], source: string) => Promise<string | undefined>) | undefined;
+  ensure(): Promise<void>;
+}
+
 export type Prompt = { kind: "message" | "goal"; text: string };
 
 export interface AgentNode {
@@ -27,6 +35,8 @@ export interface Chat {
   readonly permissions: Approvals;
   readonly catalog: readonly string[];
   readonly model: string | undefined;
+  readonly decisionModel: string | undefined;
+  readonly decisionSelection: DecisionSelection;
   readonly effort: ModelThinkingLevel;
   readonly efforts: readonly ModelThinkingLevel[];
   readonly queued: { name: string; effort: ModelThinkingLevel } | undefined;
@@ -38,6 +48,7 @@ export interface Chat {
   stream(update: (text: string) => void): () => void;
   onToolsChanged(update: () => void): () => void;
   history(): Promise<Line[]>;
+  requestTitle(history: readonly Line[], signal: AbortSignal): Promise<string | undefined>;
   newSession(): Promise<void>;
   reset(name?: string): Promise<void>;
   send(text: string): Promise<void>;

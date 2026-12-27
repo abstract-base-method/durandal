@@ -43,6 +43,41 @@ test("only the transcript scrolls and incoming text preserves a manual scroll po
   assert.match(tui.frame().join("\n"), /Streaming response/);
 });
 
+test("the session title stays on one safe header row alongside the decision model", (t: TestContext): void => {
+  t.mock.property(process, "env", { ...process.env, TERM: "xterm-256color" });
+  const terminal = new VirtualTerminal();
+  const tui = new TestScreen(terminal);
+  using screen = new Screen(tui, "resume-id");
+  screen.model = "provider/chat";
+  screen.decisionModel = "provider/review";
+  screen.setTitle(`Audit\n\x1b]52;c;SGVsbG8=\x07 \u202efiles ${"日本語".repeat(30)}`);
+  screen.setTitle(`Audit files ${"日本語".repeat(30)}`);
+  assert.deepEqual(terminal.titleEvents, ["\x1b[22;0t", `Audit files ${"日本語".repeat(30)}`]);
+  tui.start();
+  t.after((): void => tui.stop({ preserveScreen: true }));
+  const rows = tui.frame();
+  assert.match(rows[0] ?? "", /resume-id/);
+  assert.match(rows[1] ?? "", /Decision model · provider\/review/);
+  assert.match(rows[2] ?? "", /Audit files 日本語/);
+  assert.ok(visibleWidth(rows[2] ?? "") <= tui.terminal.columns);
+  assert.match(rows[3] ?? "", /^─+$/);
+  assert.doesNotMatch(tui.getScreenLines().join(""), /]52;/);
+});
+
+test("a dumb terminal keeps the title in the header only", (t: TestContext): void => {
+  t.mock.property(process, "env", { ...process.env, TERM: "dumb" });
+  const terminal = new VirtualTerminal();
+  const tui = new TestScreen(terminal);
+  tui.start();
+  t.after((): void => tui.stop({ preserveScreen: true }));
+  {
+    using screen = new Screen(tui, "example");
+    screen.setTitle("Session title");
+    assert.match(tui.frame()[1] ?? "", /Session title/);
+  }
+  assert.deepEqual(terminal.titleEvents, []);
+});
+
 test("multiline prompts and Markdown fit narrow and wide terminals", (): void => {
   const screen = new Screen(new TuiAltScreen(new VirtualTerminal()), "test");
   screen.model = "provider/long-model-id";
@@ -72,7 +107,7 @@ test("turn time includes all smaller units at each boundary", (): void => {
   assert.equal(formatElapsed(183_845_000), "2d 3h 4m 5s");
 });
 
-test("clicks toggle individual tools in a scrolled group across refreshes", (t: TestContext): void => {
+test("clicks toggle individual tools and completed turns across refreshes", (t: TestContext): void => {
   const terminal = new VirtualTerminal();
   const tui = new TestScreen(terminal);
   const screen = new Screen(tui, "tools");
@@ -92,6 +127,7 @@ test("clicks toggle individual tools in a scrolled group across refreshes", (t: 
     { ...tool, order: 2, group: 10, status: "running" },
     { ...tool, order: 3 },
   ];
+  screen.transcript.startTurn();
   screen.transcript.setHistory(lines);
   tui.start();
   t.after((): void => tui.stop({ preserveScreen: true }));
@@ -117,6 +153,32 @@ test("clicks toggle individual tools in a scrolled group across refreshes", (t: 
   assert.doesNotMatch(tui.frame().join("\n"), /"arguments"/);
   click("update");
   assert.doesNotMatch(tui.frame().join("\n"), /▾/);
+  screen.transcript.finishTurn(3_723_456);
+  const summary = "Executed 3 tools - turn duration 1h 2m 3s";
+  const collapsed = tui.frame().join("\n");
+  assert.ok(collapsed.includes(summary), collapsed);
+  assert.match(collapsed, /update/);
+  assert.doesNotMatch(collapsed, /tool calls|echo/);
+  click(summary);
+  screen.transcript.setHistory(lines);
+  tui.frame();
+  tui.scrollToBottom();
+  assert.match(tui.frame().join("\n"), /2 tool calls.*#1.*#2.*update.*#3/s);
+  click(summary);
+  assert.doesNotMatch(tui.frame().join("\n"), /echo/);
+  click(summary);
+  screen.transcript.startTurn();
+  assert.doesNotMatch(tui.frame().join("\n"), /echo/);
+  tui.scrollToBottom();
+  screen.transcript.setHistory([...lines, { ...tool, order: 4 }]);
+  assert.match(tui.frame().join("\n"), /#4/);
+  screen.transcript.finishTurn(65_000);
+  const both = tui.frame().join("\n");
+  assert.ok(both.includes(summary), both);
+  assert.match(both, /Executed 1 tools - turn duration 1m 5s/);
+  screen.transcript.setHistory([]);
+  screen.transcript.setHistory([{ ...tool, order: 1 }]);
+  assert.match(tui.frame().join("\n"), /#1/);
   terminal.input("z");
   assert.equal(screen.composer.editor.getText(), "z");
 });

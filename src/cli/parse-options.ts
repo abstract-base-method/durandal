@@ -11,6 +11,7 @@ export interface Options {
   session: string | undefined;
   model: string | undefined;
   defaultModel: string | undefined;
+  decisionModel: string | undefined;
   permissions: Policy;
   theme: Palette | undefined;
   launchLogo: boolean;
@@ -32,6 +33,7 @@ export function parseOptions(
       "launch-logo": { type: "boolean" },
       notifications: { type: "boolean" },
       model: { type: "string", short: "m" },
+      "decision-model": { type: "string" },
       session: { type: "string", short: "s" },
       list: { type: "boolean" },
       permissions: { type: "string" },
@@ -47,6 +49,9 @@ export function parseOptions(
   );
   if (!Number.isSafeInteger(limit) || limit < 1)
     throw new Error("--max-concurrent-completions requires a positive integer.");
+  const decisionModel = values["decision-model"] ?? config.decisionModel;
+  if (decisionModel !== undefined && !/^\S+$/.test(decisionModel))
+    throw new Error("Use --decision-model with a model ID or provider/id.");
   return {
     maxConcurrentCompletions: limit,
     help: values.help,
@@ -54,6 +59,7 @@ export function parseOptions(
     session: values.session ?? config.session,
     model: values.model,
     defaultModel: config.model,
+    decisionModel,
     permissions: parsePolicy(values.permissions ?? config.permissions, values.tool, config.tools),
     theme: values.help ? undefined : resolveTheme(theme, config.themes),
     launchLogo: values["launch-logo"] ?? config.launchLogo ?? true,

@@ -1,6 +1,41 @@
 # Tool reference
 
-The model calls tools by name. Use these names in the `[tools]` table to [configure permissions](hooks.md#configure-tool-access). Press **Ctrl+O** to inspect arguments and results in the terminal.
+The model sees only `list`, `search`, and `use`, even after discovering a tool. Durandal keeps the full catalog out of the prompt. Use the underlying names below in the `[tools]` table to [configure permissions](hooks.md#configure-tool-access). Press **Ctrl+O** to inspect arguments and results in the terminal.
+
+## Discover and use tools
+
+- `list` takes `{}` and returns the names currently available to the agent. This excludes denied tools and unavailable container runtimes.
+- `search` takes `{"query":"read file"}` and returns matching names, descriptions, and schemas. An exact name returns just that tool. Otherwise `limit` defaults to 3 (range 1–10).
+- `use` takes either `calls` or `code`. There is no need to search first if you already know the signature.
+
+For example, pass this to `use` to make two calls in one round trip:
+
+```json
+{
+  "calls": [
+    { "name": "list_directory", "args": { "path": "src" } },
+    { "name": "read_file", "args": { "path": "README.md" } }
+  ]
+}
+```
+
+`calls` accepts 1–64 entries. Omitted `args` means `{}`. One call returns its output directly. Multiple calls return a JSON array in request order, with `name`, `output` when available, and `error` on failure. A failed or denied call does not cancel later entries. If the array would exceed 50 KiB, large entries get a preview and `truncated: true`. Use a script instead when a later step depends on a previous result.
+
+### Code mode
+
+Pass `code` as the body of an async JavaScript function. For example, to return the names of only the TypeScript files without sending the directory listing to the model:
+
+```json
+{
+  "code": "const items = JSON.parse(await tools.list_directory({path: 'src'})); return items.filter(x => x.path.endsWith('.ts')).map(x => x.path);"
+}
+```
+
+`await tools.name(args)` returns text for built-in tools and throws on failure. Only explicit output (`return`, `text(value)`, or console output) and uncaught errors go back to the model. The local timeline still records the calls and their results. Scripts run in a fresh QuickJS worker without Node or network APIs, with a 64 MiB VM heap, a 60-second deadline including approvals, and up to 64 tool calls. Await all operations before returning.
+
+Durandal collects approvals for all calls submitted together before any of them run. This includes multiple `use` requests in one model response. In code mode, issue independent calls together with `Promise.all` to review them together. If the script waits for a tool result before issuing more calls, Durandal reviews those calls when the script submits them.
+
+Approved tools run sequentially in request order, even with `Promise.all`. Earlier effects remain if a later operation fails or the user cancels during execution. `deny-all` disables all three entry points.
 
 ## Files and directories
 

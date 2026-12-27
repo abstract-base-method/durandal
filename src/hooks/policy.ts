@@ -1,4 +1,10 @@
-export const blanketModes = ["ask", "allow-from-base", "deny-all", "allow-all"] as const;
+export const blanketModes = [
+  "ask",
+  "intelligent",
+  "allow-from-base",
+  "deny-all",
+  "allow-all",
+] as const;
 export const permissionModes = [...blanketModes, "by-tool"] as const;
 export const toolRules = ["allow", "allow-from-base", "deny", "ask"] as const;
 
@@ -21,6 +27,8 @@ export function defaultPolicy(): ToolPolicy {
 
 export function policyRule(policy: Policy, name: string): Rule {
   switch (policy.mode) {
+    case "intelligent":
+      return "ask";
     case "allow-from-base":
     case "ask":
       return policy.mode;

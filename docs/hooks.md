@@ -18,6 +18,7 @@ Only `by-tool` reads the `[tools]` table. Use the exact [tool names](tools.md) a
 | Mode                | Behavior                                                                                                           |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------ |
 | `ask`               | Request approval unless a session grant covers the call.                                                           |
+| `intelligent`       | Let the session provider's decision model approve low-risk calls. Ask for other calls.                             |
 | `allow-from-base`   | Allow calls with a resolved `path` inside the launch directory. Ask for external paths and calls without a `path`. |
 | `allow-all`         | Allow all available tools unless you denied them for the session.                                                  |
 | `deny-all`          | Disable all tools.                                                                                                 |
@@ -25,19 +26,45 @@ Only `by-tool` reads the `[tools]` table. Use the exact [tool names](tools.md) a
 
 Use `/permissions` to change the current mode. You can switch back to `by-tool` only if the session started in that mode. Durandal refreshes the list of available tools when the mode changes.
 
+## Intelligent permissions
+
+Run `durandal --permissions intelligent`, set `permissions = "intelligent"` in your configuration, or use `/permissions intelligent` during a chat. The terminal header shows the decision model used by the active chat provider.
+
+For OpenAI and GitHub Copilot, choose a decision model with **↑** and **↓**, then press **Enter**. Durandal asks even when only one choice is available. **Esc** exits. Durandal remembers the choice for that provider until you start a new session. Other providers use the first available classifier by default.
+
+- **ChatGPT subscription** uses the [Responses API with ChatGPT sign-in](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference). Run `/login openai`, choose **Sign in with ChatGPT**, select an OpenAI chat model with `/model`, then run `/permissions intelligent`. The picker lists models visible to your account that Durandal supports. Reviews count toward your subscription usage. They never fall back to an API key, even if `OPENAI_API_KEY` is set.
+- **OpenAI API key** sessions use the [Decisions API](https://developers.openai.com/api/docs/guides/decisions) for reviews. These requests are billed to the API key.
+- **GitHub Copilot** lists all decision models Pi reports for your account, across supported classifier APIs.
+
+To skip the picker, set `decisionModel = "openai/gpt-6-luna"` in your configuration or pass `--decision-model openai/gpt-6-luna`. You can also use the model ID alone. The model must be available from the current chat provider. The command-line flag takes precedence.
+
+This mode starts with the same rules as `ask`. Session grants and denials apply first. For each remaining call, including a child agent's call, Durandal sends the decision model the active chat's user requests, launch directory, requesting agent ID, tool description and resolved arguments. This adds a provider request and may incur charges.
+
+Each of the three checks must score at least 0.95 for the call to run automatically. ChatGPT models estimate their confidence in a separate request without tools. Native classifiers return probabilities.
+
+- The security risk is low.
+- The risk to machine stability and data is low.
+- The call and its side effects align with the user's current intent.
+
+The timeline marks that call **intelligently approved** using your theme's `green` color. The approval applies once. A lower score on any check opens the usual approval dialog. A model can misjudge risk, so use `ask` when you need to review each action yourself.
+
+Durandal exits with an error if the provider has no available decision model, a decision request fails, or the response is invalid. This also applies when switching modes or providers. To resume with manual approval, run `durandal --session <name> --permissions ask`.
+
 ## Session grants
 
 The approval dialog shows the requesting agent and the arguments the tool would receive. Choose **allow this time** for a single call or **allow for this session** to reuse the decision. For calls with a `path`, press **Tab** to select the exact path, the launch directory and its contents, or all paths. The launch directory option appears only for local targets.
+
+When a response requests several tools, Durandal checks each call after `preTool` edits and collects the required decisions in order before execution. Each session decision applies immediately to the remaining calls. For example, allowing `write_file` for one path skips further prompts for that same resolved path. Denying the tool for the session blocks pending writes to any path without another prompt.
 
 Grants apply to one tool and all agents in the active session. A grant for `read_file` does not authorize `write_file`. A policy denial or session denial overrides an allowance. Switching to `ask` does not clear existing grants. Press **Esc** to deny one call, or select **deny tool for this session** to disable the tool.
 
 `/clear` keeps the current mode, grants, and denials. `/new` restores the permission mode from launch and discards session grants and denials.
 
-Durandal resolves the top-level `path` and host mount sources before it displays a prompt. It blocks an approval if a resolved path changes while the prompt is open. A container launch requires a tool-level decision even when every mount is local. Review writable mounts separately from file tool permissions.
+Durandal resolves the top-level `path` and host mount sources before it displays a prompt. It checks these paths again before execution and blocks the call if a resolved path has changed. A container launch requires a tool-level decision even when every mount is local. Review writable mounts separately from file tool permissions.
 
 ## Hook execution order
 
-The [hook registry](../src/hooks/defaults.ts) installs optional handlers from `ChatOptions.hooks` alongside the permission and timeline hooks. The diagram shows a model response that requests one tool call.
+The [hook registry](../src/hooks/defaults.ts) installs optional handlers from `ChatOptions.hooks` alongside the permission and timeline hooks. `preCompletion` sees the model's `list`, `search`, and `use` requests. `preTool`, approval prompts, and `postTool` apply to the underlying calls, not the discovery wrappers. For example, a script that reads two files produces two `read_file` calls. The diagram shows the sequence for one such call.
 
 ```mermaid
 sequenceDiagram
@@ -58,7 +85,11 @@ sequenceDiagram
     H->>C: preTool
     C-->>H: Final arguments
     H->>P: Check policy and session grants
-    opt Approval required
+    opt Intelligent mode and no session decision
+        P->>M: Review risk and user intent
+        M-->>P: Return three probabilities
+    end
+    opt User approval still required
         P->>U: Show resolved arguments
         U-->>P: Approve or deny
     end

@@ -5,7 +5,6 @@ import {
   contentText,
   fauxAssistantMessage,
   fauxText,
-  fauxToolCall,
   type Message,
   type ToolResultMessage,
   type TranscriptContext,
@@ -19,7 +18,7 @@ import {
 } from "@earendil-works/pi-durable";
 import { obj, type Static, str } from "@earendil-works/pi-schema";
 import { openChat } from "../src/chat.ts";
-import { fauxModels } from "./faux-models.ts";
+import { fauxModels, fauxUse } from "./faux-models.ts";
 
 test("hooks edit the outgoing prompt, streamed answer, tool arguments and result", async (t: TestContext): Promise<void> => {
   const { models, faux } = fauxModels({ tokensPerSecond: 45, tokenSize: { min: 1, max: 1 } });
@@ -39,7 +38,7 @@ test("hooks edit the outgoing prompt, streamed answer, tool arguments and result
     ({ messages }: TranscriptContext): AssistantMessage => {
       const prompt = messages.find((m: Message): m is UserMessage => m.role === "user");
       if (prompt) seen.push(contentText(prompt.content));
-      return fauxAssistantMessage(fauxToolCall("echo", { word: "raw" }), { stopReason: "toolUse" });
+      return fauxAssistantMessage(fauxUse("echo", { word: "raw" }), { stopReason: "toolUse" });
     },
     ({ messages }: TranscriptContext): AssistantMessage => {
       const result = messages.find((m: Message): m is ToolResultMessage => m.role === "toolResult");
@@ -62,7 +61,7 @@ test("hooks edit the outgoing prompt, streamed answer, tool arguments and result
         for (const block of message.content) {
           if (block.type === "text") block.text = block.text.toUpperCase();
           if (block.type === "toolCall" && phase === "final")
-            block.arguments = { word: "modified" };
+            block.arguments = fauxUse("echo", { word: "modified" }).arguments;
         }
       },
       preTool(call: ToolHookCall): { arguments: { word: string } } {
@@ -126,7 +125,7 @@ test("session mode changes affect later calls and restore the original tool rule
     chat.permissions.setMode(mode);
     assert.equal(chat.permissions.mode, mode);
     faux.setResponses([
-      fauxAssistantMessage(fauxToolCall("echo", {}), { stopReason: "toolUse" }),
+      fauxAssistantMessage(fauxUse("echo", {}), { stopReason: "toolUse" }),
       fauxAssistantMessage("done"),
     ]);
     await chat.send(mode);

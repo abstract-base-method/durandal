@@ -23,7 +23,11 @@ export class Screen {
   readonly files: FileCompletion;
   private filePickerVisible = false;
   private session: string;
+  private title = "";
+  private savedTerminalTitle = false;
   model: string | undefined;
+  decisionModel: string | undefined;
+  private decisionSource: string | undefined;
   notice = "";
   help = false;
   turn: { started: number; reviewing: boolean; pending: readonly Prompt[] } | undefined;
@@ -46,18 +50,25 @@ export class Screen {
     const header = {
       render: (width: number): string[] => {
         const mode = this.mode === "allow-all" ? style.warning(this.mode) : dim(this.mode);
-        const title = ` ${style.success("›_")} ${style.heading(bold("Durandal"))}  ${dim("·")}  ${mode}  `;
+        const prefix = ` ${style.success("›_")} ${style.heading(bold("Durandal"))}  ${dim("·")}  ${mode}  `;
         const effort = this.model ? dim(` · effort ${this.effort}`) : "";
         const suffix = `${effort}  ${dim(this.session)}`;
-        const available = Math.max(1, width - visibleWidth(title + suffix));
+        const available = Math.max(1, width - visibleWidth(prefix + suffix));
         const model = this.model
           ? accent(truncateToWidth(clean(this.model), available))
           : dim("No model selected");
-        return [
-          truncateToWidth(`${title}${model}${suffix}`, width),
-          style.rule("─".repeat(width)),
-          "",
-        ];
+        const first = truncateToWidth(`${prefix}${model}${suffix}`, width);
+        const rule = style.rule("─".repeat(width));
+        const rows = [first];
+        if (this.decisionModel) {
+          const source = this.decisionSource ? dim(` · ${this.decisionSource}`) : "";
+          const decision = dim(" Decision model · ") + accent(clean(this.decisionModel)) + source;
+          rows.push(truncateToWidth(decision, width));
+        }
+        if (this.title) rows.push(truncateToWidth(` ${bold(this.title)}`, width));
+        rows.push(rule);
+        if (rows.length < 3) rows.push("");
+        return rows;
       },
       invalidate: (): void => {},
     };
@@ -69,7 +80,7 @@ export class Screen {
     this.layout = new VStack([
       {
         component: header,
-        basis: 3,
+        basis: "auto",
         visible: ({ height }: { height: number }): boolean => height >= 10,
       },
       { component: this.scroll, basis: 0, grow: 1, minSize: 1 },
@@ -79,9 +90,39 @@ export class Screen {
     tui.setFocus(this.composer.editor);
   }
 
+  setTitle(text: string): void {
+    const title = clean(text)
+      .replace(/\p{Bidi_Control}/gu, "")
+      .replace(/\s+/gu, " ")
+      .trim();
+    if ((text && !title) || title === this.title) return;
+    this.title = title;
+    this.tui.requestRender();
+    const { TERM } = process.env;
+    if (TERM === "dumb") return;
+    const { terminal } = this.tui;
+    if (!this.savedTerminalTitle) {
+      // Save both window and icon titles before the first OSC 0 update.
+      terminal.write("\x1b[22;0t");
+      this.savedTerminalTitle = true;
+    }
+    terminal.setTitle(title || "Durandal");
+  }
+
+  [Symbol.dispose](): void {
+    if (!this.savedTerminalTitle) return;
+    this.savedTerminalTitle = false;
+    const { terminal } = this.tui;
+    // Clear the session title even on terminals without a title stack.
+    terminal.setTitle("");
+    terminal.write("\x1b[23;0t");
+  }
+
   syncSettings(chat: Chat): void {
     this.session = chat.session;
     this.model = chat.model;
+    this.decisionModel = chat.decisionModel;
+    this.decisionSource = chat.decisionSelection.source;
     this.mode = chat.permissions.mode;
     this.effort = chat.effort;
     this.queued = chat.queued;

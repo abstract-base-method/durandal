@@ -6,6 +6,7 @@ import type { Line } from "./chat/line.ts";
 import type { ChatOptions } from "./chat/options.ts";
 import type { AgentView, Chat } from "./chat/session.ts";
 import type { SessionStore } from "./chat/session-store.ts";
+import { requestTitle } from "./chat/session-title.ts";
 import { TurnRunner } from "./chat/turn.ts";
 
 export async function openChat(
@@ -31,12 +32,16 @@ export async function openChat(
       return store?.exists() ? store.name : undefined;
     },
     permissions: runtime.permissions,
+    decisionSelection: runtime.decision,
     questions: runtime.questions,
     get catalog(): string[] {
       return selection.names;
     },
     get model(): string | undefined {
       return selection.name;
+    },
+    get decisionModel(): string | undefined {
+      return runtime.decision.name;
     },
     get effort(): ModelThinkingLevel {
       return selection.current?.thinkingLevel ?? "off";
@@ -71,6 +76,11 @@ export async function openChat(
     },
     agents: (selected: string): Promise<AgentView> => conversation.agents(selected),
     history: (): Promise<Line[]> => conversation.history(),
+    async requestTitle(history: readonly Line[], signal: AbortSignal): Promise<string | undefined> {
+      const model = selection.current?.model;
+      if (!model || !selection.name) return;
+      return requestTitle(runtime.models, model, history, signal);
+    },
     newSession: (): Promise<void> => turns.run({ kind: "new" }),
     async reset(name?: string): Promise<void> {
       if (turns.running) throw new Error("Cannot reset during a turn.");

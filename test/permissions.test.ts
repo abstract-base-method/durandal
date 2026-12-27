@@ -114,10 +114,7 @@ test("deny-all and per-tool policies run before execution and grant only the req
   const root = await temporaryProject(t);
   const path = join(root, "notes");
   const denied = await toolFixture(t, { permissions: parsePolicy("deny-all") });
-  assert.match(
-    await denied.invoke("write_file", { path, content: "bad" }),
-    /write_file is not available/,
-  );
+  assert.match(await denied.invoke("write_file", { path, content: "bad" }), /use is not available/);
   const { chat, invoke } = await toolFixture(t, {
     permissions: parsePolicy("by-tool", ["read_file=allow", "write_content=deny"]),
   });
