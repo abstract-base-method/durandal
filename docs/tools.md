@@ -33,7 +33,9 @@ Pass `code` as the body of an async JavaScript function. For example, to return 
 
 `await tools.name(args)` returns text for built-in tools and throws on failure. Only explicit output (`return`, `text(value)`, or console output) and uncaught errors go back to the model. The local timeline still records the calls and their results. Scripts run in a fresh QuickJS worker without Node or network APIs, with a 64 MiB VM heap, a 60-second deadline including approvals, and up to 64 tool calls. Await all operations before returning.
 
-Both forms run tool calls sequentially, even with `Promise.all`. Each call is validated and checked against the current permissions independently. A batch or script is not a transaction: earlier effects remain if a later operation fails or the user cancels. `deny-all` disables all three entry points.
+Durandal collects approvals for all calls submitted together before any of them run. This includes multiple `use` requests in one model response. In code mode, issue independent calls together with `Promise.all` to review them together. If the script waits for a tool result before issuing more calls, Durandal reviews those calls when the script submits them.
+
+Approved tools run sequentially in request order, even with `Promise.all`. Earlier effects remain if a later operation fails or the user cancels during execution. `deny-all` disables all three entry points.
 
 ## Files and directories
 

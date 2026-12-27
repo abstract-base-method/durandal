@@ -54,11 +54,13 @@ Durandal exits with an error if the provider has no available decision model, a 
 
 The approval dialog shows the requesting agent and the arguments the tool would receive. Choose **allow this time** for a single call or **allow for this session** to reuse the decision. For calls with a `path`, press **Tab** to select the exact path, the launch directory and its contents, or all paths. The launch directory option appears only for local targets.
 
+When a response requests several tools, Durandal checks each call after `preTool` edits and collects the required decisions in order before execution. Each session decision applies immediately to the remaining calls. For example, allowing `write_file` for one path skips further prompts for that same resolved path. Denying the tool for the session blocks pending writes to any path without another prompt.
+
 Grants apply to one tool and all agents in the active session. A grant for `read_file` does not authorize `write_file`. A policy denial or session denial overrides an allowance. Switching to `ask` does not clear existing grants. Press **Esc** to deny one call, or select **deny tool for this session** to disable the tool.
 
 `/clear` keeps the current mode, grants, and denials. `/new` restores the permission mode from launch and discards session grants and denials.
 
-Durandal resolves the top-level `path` and host mount sources before it displays a prompt. It blocks an approval if a resolved path changes while the prompt is open. A container launch requires a tool-level decision even when every mount is local. Review writable mounts separately from file tool permissions.
+Durandal resolves the top-level `path` and host mount sources before it displays a prompt. It checks these paths again before execution and blocks the call if a resolved path has changed. A container launch requires a tool-level decision even when every mount is local. Review writable mounts separately from file tool permissions.
 
 ## Hook execution order
 

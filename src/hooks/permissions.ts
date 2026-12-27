@@ -8,7 +8,9 @@ import { canonicalPath } from "./canonical-path.ts";
 import { blanketModes, defaultPolicy, type Policy, permissionModes, policyRule } from "./policy.ts";
 import { SessionGrants, type Target } from "./session-grants.ts";
 
-type Decision = { block: string } | { arguments: JsonObject; intelligentlyApproved?: true };
+type Decision =
+  | { block: string }
+  | { arguments: JsonObject; pathsChanged(): Promise<boolean>; intelligentlyApproved?: true };
 
 export class Permissions implements Approvals {
   private readonly base: string;
@@ -67,7 +69,10 @@ export class Permissions implements Approvals {
     if (!args || typeof args !== "object" || Array.isArray(args)) return blocked;
     const { path } = args;
     const target = await this.target(path);
-    const allowed = { arguments: target.kind === "none" ? args : { ...args, path: target.path } };
+    const allowed = {
+      pathsChanged,
+      arguments: target.kind === "none" ? args : { ...args, path: target.path },
+    };
     const paths = target.kind === "none" ? [] : [target.path];
     // Show the actual host directories at approval time. A launch is still
     // a tool-level operation, even if every mount is under the project root.

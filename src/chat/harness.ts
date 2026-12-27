@@ -52,7 +52,7 @@ export async function createRuntime(
   base: string,
 ): Promise<Runtime> {
   const timeline = new Timeline(await agentInstructions(base));
-  const { models, permissions, registrations } = createHooks(
+  const { models, permissions, registrations, batch } = createHooks(
     limitCompletions(providers, options.maxConcurrentCompletions),
     options.permissions,
     options.hooks,
@@ -104,7 +104,10 @@ export async function createRuntime(
         tools:
           permissions.mode === "deny-all"
             ? []
-            : withDiscovery(tools.filter((tool: ToolRegistration): boolean => enabled(tool.name))),
+            : withDiscovery(
+                tools.filter((tool: ToolRegistration): boolean => enabled(tool.name)),
+                batch,
+              ),
         tasks: [agentTask],
         sections: [developer],
         hooks: registrations,
@@ -129,9 +132,11 @@ export async function createRuntime(
       permissions.resetSession();
     },
     async open(storage: Storage): Promise<ActiveSession> {
+      // Start discovery wrappers together so the hooks can collect the whole
+      // round's approvals. ToolRounds releases actual tool executions in order.
       const harness = await Harness.open(
         storage,
-        { models, registry, settings: { toolExecution: "sequential" } },
+        { models, registry, settings: { toolExecution: "parallel" } },
         ctx,
       );
       try {

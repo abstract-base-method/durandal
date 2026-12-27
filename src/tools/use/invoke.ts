@@ -1,10 +1,13 @@
 import { isJsonValue } from "@earendil-works/chord/json";
 import type {
   NestedToolExecutionResult,
+  TaskId,
   ToolDiagnostic,
   ToolExecutionApi,
 } from "@earendil-works/pi-durable";
 import type { ToolContext } from "../core/index.ts";
+
+export type RunBatch = <T>(id: TaskId, calls: readonly (() => Promise<T>)[]) => Promise<T[]>;
 
 export const maxCalls = 64;
 

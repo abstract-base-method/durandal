@@ -24,6 +24,7 @@ import { searchDirectory } from "./search-directory/index.ts";
 import { stopContainer } from "./stop-container/index.ts";
 import { subagent, type Transit } from "./subagent/index.ts";
 import { use } from "./use/index.ts";
+import type { RunBatch } from "./use/invoke.ts";
 import { writeContent } from "./write-content/index.ts";
 import { writeFile } from "./write-file/index.ts";
 
@@ -90,18 +91,21 @@ export async function discoverTools(
   );
 }
 
-const discoveryTools: readonly ToolRegistration[] = [search, list, use];
+const discoveryNames = new Set([search.name, list.name, "use"]);
 
 export function isDiscoveryTool(name: string): boolean {
-  return discoveryTools.some((tool: ToolRegistration): boolean => tool.name === name);
+  return discoveryNames.has(name);
 }
 
-export function withDiscovery(tools: readonly ToolRegistration[]): readonly ToolRegistration[] {
+export function withDiscovery(
+  tools: readonly ToolRegistration[],
+  batch: RunBatch,
+): readonly ToolRegistration[] {
   const nested: ToolRegistration[] = [];
   for (const tool of tools) {
     if (isDiscoveryTool(tool.name)) throw new Error(`Reserved discovery tool name: ${tool.name}`);
     if (tool.callers && !tool.callers.includes("tools")) continue;
     nested.push({ ...tool, callers: ["tools"] });
   }
-  return [...discoveryTools, ...nested];
+  return [search, list, use(batch), ...nested];
 }
