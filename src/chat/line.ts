@@ -9,6 +9,7 @@ export interface ToolLine {
   name: string;
   args: JsonValue;
   text: string;
+  diff?: string;
   status: "running" | "done" | "error";
 }
 

@@ -1,5 +1,11 @@
 import { obj, type Static, str } from "@earendil-works/pi-schema";
-import { type FileWriter, parameters, type ToolContext, type ToolModule } from "../core/index.ts";
+import {
+  type FileWriter,
+  parameters,
+  type ToolContext,
+  type ToolExecutionApi,
+  type ToolModule,
+} from "../core/index.ts";
 
 const schema = obj({ path: parameters.path, content: str() });
 
@@ -10,9 +16,11 @@ export const writeFile: ToolModule<typeof schema, FileWriter> = {
   async execute(
     { path, content }: Static<typeof schema>,
     writer: FileWriter,
-    { abortSignal }: ToolContext,
+    context: ToolContext,
+    api: ToolExecutionApi,
   ): Promise<string> {
-    await writer.write(path, content, abortSignal);
+    const diff = await writer.write(path, content, context.abortSignal);
+    if (diff !== undefined) await api.details({ diff }, context);
     return `Wrote ${Buffer.byteLength(content)} bytes to ${path}`;
   },
 };

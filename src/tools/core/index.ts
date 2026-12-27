@@ -9,7 +9,7 @@ export {
   localDirectories,
 } from "./directory.ts";
 export { createFileReader, type FileReader, type OnRead } from "./file-reader.ts";
-export { type FileWriter, SequentialFileWriter } from "./file-writer.ts";
+export { type FileDiff, type FileWriter, SequentialFileWriter } from "./file-writer.ts";
 export { directorySchema, parameters, rangeSchema } from "./parameters.ts";
 export { runMatcher } from "./run-matcher.ts";
 export { selectLines } from "./select-lines.ts";

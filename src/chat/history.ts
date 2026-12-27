@@ -25,8 +25,11 @@ export function history({ entries }: ContextView): Line[] {
     if (toolEvent.is(entry)) {
       const { task, ...fields } = entry.data;
       const existing = tools.get(task);
-      if (existing) Object.assign(existing, { status: fields.status, text: fields.text });
-      else {
+      if (existing) {
+        existing.status = fields.status;
+        existing.text = fields.text;
+        if (fields.diff !== undefined) existing.diff = fields.diff;
+      } else {
         const line: ToolLine = { role: "tool", order: tools.size + 1, ...fields };
         if (group !== undefined && fields.agent === agentId(entry.conversationId))
           line.group = group;

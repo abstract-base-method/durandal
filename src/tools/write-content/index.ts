@@ -4,6 +4,7 @@ import {
   parameters,
   selectLines,
   type ToolContext,
+  type ToolExecutionApi,
   type ToolModule,
 } from "../core/index.ts";
 
@@ -17,11 +18,13 @@ export const writeContent: ToolModule<typeof schema, FileWriter> = {
   async execute(
     args: Static<typeof schema>,
     writer: FileWriter,
-    { abortSignal }: ToolContext,
+    context: ToolContext,
+    api: ToolExecutionApi,
   ): Promise<string> {
     const { path, content, startLine, endLine } = args;
     const replace = (text: string): string => selectLines(text, args).replace(content);
-    await writer.write(path, replace, abortSignal);
+    const diff = await writer.write(path, replace, context.abortSignal);
+    if (diff !== undefined) await api.details({ diff }, context);
     return `Replaced lines ${startLine}–${endLine} in ${path}`;
   },
 };

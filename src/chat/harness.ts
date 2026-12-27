@@ -29,6 +29,7 @@ import { developer } from "./instructions.ts";
 import type { ChatOptions } from "./options.ts";
 import { reviewPermission } from "./permission-review.ts";
 import { Timeline } from "./timeline.ts";
+import { writeDiff } from "./write-diff.ts";
 
 export interface ActiveSession {
   harness: Harness;
@@ -93,7 +94,7 @@ export async function createRuntime(
   };
   const enabled = (name: string): boolean => permissions.enabled(name);
   const tools = options.tools ?? [
-    ...createTools(questions, transit, timeline.onRead),
+    ...createTools(questions, transit, timeline.onRead, writeDiff),
     ...(options.discoverTools ? await discoverTools(enabled, options.signal) : []),
   ];
   const registry = createRegistry();

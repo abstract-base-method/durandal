@@ -1,26 +1,70 @@
+import { lstat } from "node:fs/promises";
+import { Ignore } from "./ignore.ts";
 import { textFile } from "./text-file.ts";
 
 type Content = string | ((current: string) => string);
+export type FileDiff = (before: string, after: string) => string | undefined;
 
 export interface FileWriter {
-  write(path: string, content: Content, signal?: AbortSignal): Promise<void>;
+  write(path: string, content: Content, signal?: AbortSignal): Promise<string | undefined>;
+}
+
+// A write may be allowed even when the old contents cannot be read or displayed.
+async function snapshot(
+  path: string,
+  current: string | undefined,
+  signal?: AbortSignal,
+): Promise<string | undefined> {
+  try {
+    await Ignore.check(path, false, signal);
+    if (current !== undefined) return current;
+    const existing = await lstat(path).catch((error: unknown): undefined => {
+      if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined;
+      throw error;
+    });
+    if (!existing) return "";
+    if (existing.size > 1024 * 1024) return undefined;
+    return await textFile.read(path, signal);
+  } catch {
+    return undefined;
+  }
 }
 
 // Different conversations can edit the same file. Keep each read, transformation,
 // and write together, even when a sibling agent is waiting to make another edit.
 export class SequentialFileWriter implements FileWriter {
   private tail = Promise.resolve();
+  private readonly diff: FileDiff | undefined;
 
-  write(path: string, content: Content, signal?: AbortSignal): Promise<void> {
-    const result = this.tail.then(async (): Promise<void> => {
+  constructor(diff?: FileDiff) {
+    this.diff = diff;
+  }
+
+  write(path: string, content: Content, signal?: AbortSignal): Promise<string | undefined> {
+    const result = this.tail.then(async (): Promise<string | undefined> => {
       signal?.throwIfAborted();
-      const next =
-        typeof content === "string" ? content : content(await textFile.read(path, signal));
+      let current: string | undefined;
+      let next: string;
+      if (typeof content === "string") next = content;
+      else {
+        current = await textFile.read(path, signal);
+        next = content(current);
+      }
+      const before = this.diff ? await snapshot(path, current, signal) : undefined;
       signal?.throwIfAborted();
       await textFile.write(path, next);
+      try {
+        return before === undefined ? undefined : this.diff?.(before, next);
+      } catch {
+        // A preview failure must not turn a completed write into a retry.
+        return undefined;
+      }
     });
     // The caller sees the error. A failed edit must not poison subsequent edits.
-    this.tail = result.catch((): void => {});
+    this.tail = result.then(
+      (): void => {},
+      (): void => {},
+    );
     return result;
   }
 }
