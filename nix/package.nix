@@ -3,6 +3,7 @@
   stdenv,
   autoPatchelfHook,
   buildNpmPackage,
+  gitMinimal,
   nodejs_24,
   makeWrapper,
   ripgrep,
@@ -56,6 +57,13 @@ buildNpmPackage {
   dontStrip = true;
 
   doCheck = true;
+  nativeCheckInputs = [ gitMinimal ];
+
+  # The npm tarball test executes its generated CLI in a sandbox without /usr/bin/env.
+  preCheck = lib.optionalString stdenv.hostPlatform.isLinux ''
+    substituteInPlace release/package-cli.ts \
+      --replace-fail '#!/usr/bin/env node' '#!${nodejs_24}/bin/node'
+  '';
   checkPhase = ''
     runHook preCheck
     npm test
