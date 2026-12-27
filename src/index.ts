@@ -10,7 +10,7 @@ import { runTerminal } from "./ui/terminal.ts";
 
 async function main(): Promise<void> {
   const values = parseOptions();
-  if (values.help) return console.log(help);
+  if (values.help) return console.log(help());
   const models = await ModelRuntime.create();
   try {
     if (values.list) {

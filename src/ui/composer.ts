@@ -8,9 +8,13 @@ import {
   type TuiAltScreen,
   visibleWidth,
 } from "@earendil-works/pi-tui";
+import { type Command, commands } from "../commands/index.ts";
 import { style } from "./style.ts";
 
 const { dim, accent, bold } = style;
+const commandShortcuts = commands.flatMap(({ name, shortcut }: Command): [string, string][] =>
+  shortcut ? [[shortcut, name]] : [],
+);
 
 function shortcuts(width: number, filtering: string | undefined): string {
   const hints: [string, string][] = filtering
@@ -19,14 +23,7 @@ function shortcuts(width: number, filtering: string | undefined): string {
         filtering === "file" ? ["Tab/Enter", "complete"] : ["Enter", "choose"],
         ["Esc", "cancel"],
       ]
-    : [
-        ["/", "commands"],
-        ["$", "files"],
-        ["Ctrl+M", "model"],
-        ["Ctrl+T", "effort"],
-        ["Ctrl+O", "tools"],
-        ["/quit", ""],
-      ];
+    : [["/", "commands"], ["$", "files"], ...commandShortcuts, ["Ctrl+O", "tools"], ["/quit", ""]];
   let line = "";
   for (const [key, description] of hints) {
     const next = `  ${accent(key)}${description ? dim(` ${description}`) : ""}`;

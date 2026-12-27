@@ -19,7 +19,7 @@ Brackets mark optional arguments. In a picker, press **Enter** to confirm or **E
 | `/new`                | Start a new session. Keep the model and effort, restore launch permissions, and drop session grants and denials. | No             |
 | `/clear`              | Reset the active context. Keep the session name and permissions.                                                 | No             |
 | `/help`               | Show commands and shortcuts.                                                                                     | No             |
-| `/quit`               | Exit and print the resume command for a saved session.                                                           | No             |
+| `/quit`, `/exit`      | Exit and print the resume command for a saved session.                                                           | No             |
 
 ### While Durandal is working
 

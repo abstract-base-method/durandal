@@ -234,6 +234,9 @@ test("config errors identify the source and --help remains accessible", (t: Test
   local("theme = ");
   assert.throws((): Options => options(), /durandal.toml/);
   assert.equal(options({ DURANDAL_THEME: "dusk" }, ["--help"]).help, true);
+  assert.equal(options({}, ["-h"]).help, true);
+  assert.throws((): Options => options({}, ["--unknown"]), /Unknown option/);
+  assert.throws((): Options => options({}, ["--model"]), /argument/);
 });
 
 const examplePath = join(import.meta.dirname, "../durandal.example.toml");
