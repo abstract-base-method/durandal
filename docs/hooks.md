@@ -13,7 +13,7 @@ To override individual defaults, add a `[tools]` table to your [configuration](s
 launch_container = "deny"
 ```
 
-Only `by-tool` reads the `[tools]` table. Use the exact [tool names](tools.md) and one of `ask`, `allow`, `allow-from-base`, or `deny`. Setting `permissions = "by-tool"` or `--permissions by-tool` explicitly makes unlisted tools default to `ask`. Blocking `launch_container` does not prevent `exec_container` from running commands in existing containers.
+Only `by-tool` reads the `[tools]` table. Use the exact [tool names](tools.md) and one of `ask`, `allow-all` (or `allow`), `allow-from-base`, `intelligent`, or `deny`. Setting `permissions = "by-tool"` or `--permissions by-tool` explicitly makes unlisted tools default to `ask`. Blocking `launch_container` does not prevent `exec_container` from running commands in existing containers.
 
 | Mode                | Behavior                                                                                                           |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------ |
@@ -23,6 +23,8 @@ Only `by-tool` reads the `[tools]` table. Use the exact [tool names](tools.md) a
 | `allow-all`         | Allow all available tools unless you denied them for the session.                                                  |
 | `deny-all`          | Disable all tools.                                                                                                 |
 | `by-tool` (default) | Apply the rule for each tool independently.                                                                        |
+
+These rules apply to every tool, including container copies. For example, set `copy_to_container = "allow-all"` to allow uploads without prompting and `extract_container_files = "intelligent"` to review downloads with the decision model. Neither setting bypasses Git ignore or file-type checks.
 
 Use `/permissions` to change the current mode. You can switch back to `by-tool` only if the session started in that mode. Durandal refreshes the list of available tools when the mode changes.
 
@@ -38,7 +40,7 @@ For OpenAI and GitHub Copilot, choose a decision model with **↑** and **↓**,
 
 To skip the picker, set `decisionModel = "openai/gpt-6-luna"` in your configuration or pass `--decision-model openai/gpt-6-luna`. You can also use the model ID alone. The model must be available from the current chat provider. The command-line flag takes precedence.
 
-This mode starts with the same rules as `ask`. Session grants and denials apply first. For each remaining call, including a child agent's call, Durandal sends the decision model the active chat's user requests, launch directory, requesting agent ID, tool description and resolved arguments. This adds a provider request and may incur charges.
+For calls subject to intelligent review, session grants and denials apply first. For each remaining call, including a child agent's call, Durandal sends the decision model the active chat's user requests, launch directory, requesting agent ID, tool description and resolved arguments. This adds a provider request and may incur charges.
 
 Each of the three checks must score at least 0.95 for the call to run automatically. ChatGPT models estimate their confidence in a separate request without tools. Native classifiers return probabilities.
 
@@ -60,7 +62,7 @@ Grants apply to one tool and all agents in the active session. A grant for `read
 
 `/clear` keeps the current mode, grants, and denials. `/new` restores the permission mode from launch and discards session grants and denials.
 
-Durandal resolves the top-level `path` and host mount sources before it displays a prompt. It checks these paths again before execution and blocks the call if a resolved path has changed. A container launch requires a tool-level decision even when every mount is local. Review writable mounts separately from file tool permissions.
+Durandal resolves the top-level `path` before it displays a prompt. It checks the path again before execution and blocks the call if the resolved path has changed. For a container copy the prompt shows the host path, container and container path.
 
 ## Hook execution order
 

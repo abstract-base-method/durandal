@@ -32,7 +32,7 @@ export async function containerFixture(t: TestContext): Promise<{
       await writeFile(
         join(bin, engine),
         `#!${process.execPath}
-import { appendFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { setTimeout } from "node:timers/promises";
 const args = process.argv.slice(2);
 appendFileSync(${JSON.stringify(log)}, JSON.stringify(["${engine}", ...args]) + "\\n");
@@ -47,7 +47,20 @@ switch (args[0]) {
     break;
   case "ps": console.log("abc123  sandbox  alpine  Up"); break;
   case "run": console.log("abc123"); break;
-  case "cp": writeFileSync(args.at(-1), Buffer.from([0, 12, 255])); break;
+  case "cp": {
+    const [source, dest] = args.slice(2);
+    const payload = ${JSON.stringify(join(bin, "payload"))};
+    if (source.startsWith("/")) copyFileSync(source, payload);
+    else if (source.endsWith(":/tree")) {
+      mkdirSync(dest);
+      writeFileSync(dest + "/secret.key", "secret");
+    } else if (source.endsWith(":/link")) symlinkSync(payload, dest);
+    else if (source.endsWith(":/failure")) {
+      writeFileSync(dest, "partial");
+      process.exitCode = 1;
+    } else copyFileSync(payload, dest);
+    break;
+  }
   case "stop": console.log(args.at(-1)); break;
   case "exec":
     console.log("stdout text");

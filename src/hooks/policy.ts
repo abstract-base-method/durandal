@@ -6,7 +6,14 @@ export const blanketModes = [
   "allow-all",
 ] as const;
 export const permissionModes = [...blanketModes, "by-tool"] as const;
-export const toolRules = ["allow", "allow-from-base", "deny", "ask"] as const;
+export const toolRules = [
+  "allow",
+  "allow-all",
+  "allow-from-base",
+  "deny",
+  "ask",
+  "intelligent",
+] as const;
 
 export type Rule = (typeof toolRules)[number];
 type ToolPolicy = { mode: "by-tool"; rules: ReadonlyMap<string, Rule> };
@@ -28,12 +35,10 @@ export function defaultPolicy(): ToolPolicy {
 export function policyRule(policy: Policy, name: string): Rule {
   switch (policy.mode) {
     case "intelligent":
-      return "ask";
+    case "allow-all":
     case "allow-from-base":
     case "ask":
       return policy.mode;
-    case "allow-all":
-      return "allow";
     case "deny-all":
       return "deny";
     case "by-tool":

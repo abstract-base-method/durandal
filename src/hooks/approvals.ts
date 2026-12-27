@@ -6,6 +6,7 @@ export interface Approvals {
   readonly modes: readonly Policy["mode"][];
   setMode(mode: string): void;
   readonly mode: Policy["mode"];
+  readonly usesDecisionModel: boolean;
   prompt:
     | ((
         call: ToolHookCall,

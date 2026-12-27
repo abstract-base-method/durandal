@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdir, readFile, symlink } from "node:fs/promises";
-import { join, relative } from "node:path";
+import { symlink } from "node:fs/promises";
+import { join } from "node:path";
 import { type TestContext, test } from "node:test";
 import { setTimeout } from "node:timers/promises";
 import type { ToolHookCall } from "@earendil-works/pi-durable";
@@ -26,12 +26,14 @@ test("all container tools require approval by default", async (t: TestContext): 
   await invoke("list_containers", {});
   await invoke("launch_container", { image: "busybox" });
   await invoke("exec_container", { container, command: "true" });
+  await invoke("copy_to_container", { container, target: "/report", path: "report" });
   await invoke("extract_container_files", { container, source: "/report", path: "report" });
   await invoke("stop_container", { container });
   assert.deepEqual(prompts, [
     "list_containers",
     "launch_container",
     "exec_container",
+    "copy_to_container",
     "extract_container_files",
     "stop_container",
   ]);
@@ -42,10 +44,7 @@ test("container tools share one working runtime and pass shell text only inside 
   const runtime = await containerFixture(t);
   await runtime.install("docker", "offline");
   await runtime.install("podman");
-  const project = await temporaryProject(t);
-  await mkdir(join(project, "host files"));
   const { invoke } = await toolFixture(t, allowed);
-  const directory = relative(process.cwd(), project);
   const container = "sandbox";
   const list = await invoke("list_containers", { all: true });
   assert.match(list, /podman ps.*\nabc123 {2}sandbox/);
@@ -55,10 +54,6 @@ test("container tools share one working runtime and pass shell text only inside 
     name: container,
     workdir: "/src",
     command: "exec sleep 120",
-    mounts: [
-      { source: join(directory, "host files"), target: "/src" },
-      { source: directory, target: "/output", readOnly: false },
-    ],
     ports: [
       { host: 8000, container: 80 },
       { host: 5353, container: 53, protocol: "udp" },
@@ -71,13 +66,6 @@ test("container tools share one working runtime and pass shell text only inside 
   assert.match(result, /code 0/);
   assert.match(result, /stdout text/);
   assert.match(result, /stderr text/);
-  const path = join(project, "local file");
-  await invoke("extract_container_files", {
-    container,
-    source: "/src/report file",
-    path: join(directory, "local file"),
-  });
-  assert.deepEqual(await readFile(path), Buffer.from([0, 12, 255]));
   assert.match(await invoke("stop_container", { container }), /sandbox/);
   assert.deepEqual(await runtime.calls(), [
     ["docker", "info"],
@@ -100,10 +88,6 @@ test("container tools share one working runtime and pass shell text only inside 
       "--workdir",
       "/src",
       "--rm",
-      "--mount",
-      `type=bind,source=${project}/host files,target=/src,readonly`,
-      "--mount",
-      `type=bind,source=${project},target=/output`,
       "--publish",
       "127.0.0.1:8000:80/tcp",
       "--publish",
@@ -116,7 +100,6 @@ test("container tools share one working runtime and pass shell text only inside 
       "exec sleep 120",
     ],
     ["podman", "exec", "--workdir", "/src", "--", container, "/bin/sh", "-c", command],
-    ["podman", "cp", "--", "sandbox:/src/report file", path],
     ["podman", "stop", "--", container],
   ]);
 });
@@ -206,6 +189,7 @@ test("boot skips fully denied platforms and registers only permitted tools", asy
     "list_containers",
     "launch_container",
     "exec_container",
+    "copy_to_container",
     "extract_container_files",
     "stop_container",
   ].map((name: string): string => `${name}=deny`);
@@ -237,11 +221,10 @@ test("invalid arguments cannot introduce flags, extra mounts or host commands", 
     { image: "alpine", workdir: "relative" },
     { image: "alpine", ports: [{ host: 0, container: 80 }] },
     { image: "alpine", ports: [{ host: 8080, container: 65536 }] },
-    { image: "alpine", mounts: [{ source: ".", target: "relative" }] },
-    { image: "alpine", mounts: [{ source: ".,rw", target: "/test" }] },
-    { image: "alpine", mounts: [{ source: ".", target: "/test,source=/" }] },
+    { image: "alpine", mounts: [{ source: ".", target: "/src" }] },
+    { image: "alpine", volumes: ["/:/host"] },
   ])
-    assert.match(await invoke("launch_container", args), /Validation failed|Mount paths/);
+    assert.match(await invoke("launch_container", args), /Validation failed/);
   assert.match(await invoke("stop_container", { container: "--all" }), /Validation failed/);
   assert.match(
     await invoke("exec_container", { container: "a", command: "true", workdir: "relative" }),
@@ -256,6 +239,10 @@ test("invalid arguments cannot introduce flags, extra mounts or host commands", 
     await invoke("extract_container_files", { container: "a", source: "relative", path }),
     /Validation failed/,
   );
+  assert.match(
+    await invoke("copy_to_container", { container: "a", target: "relative", path }),
+    /Validation failed/,
+  );
   for (const command of ["  ", [], [""], "ls\0"]) {
     assert.match(
       await invoke("exec_container", { container: "test", command }),
@@ -265,25 +252,19 @@ test("invalid arguments cannot introduce flags, extra mounts or host commands", 
   assert.deepEqual(await runtime.calls(), [["docker", "info"]]);
 });
 
-test("permissions see rewritten mount sources and guard host destinations before execution", async (t: TestContext): Promise<void> => {
+test("approvals see edited copy arguments and block changes while waiting", async (t: TestContext): Promise<void> => {
   const runtime = await containerFixture(t);
   await runtime.install("docker");
   const project = await temporaryProject(t);
   const outside = await temporaryProject(t);
-  await symlink(outside, join(project, "link"));
-  const edited = {
-    image: "busybox",
-    mounts: [
-      { source: join(project, "link"), target: "/src" },
-      { source: join(project, "new"), target: "/work" },
-    ],
-  };
+  const edited = { container: "other", target: "/input", path: "new" };
   const { chat, invoke } = await toolFixture(t, {
+    project,
     discoverTools: true,
-    permissions: parsePolicy("allow-from-base"),
+    permissions: parsePolicy("ask"),
     hooks: {
       preTool(call: ToolHookCall): { arguments: typeof edited } | undefined {
-        if (call.name === "launch_container") return { arguments: edited };
+        if (call.name === "copy_to_container") return { arguments: edited };
         return undefined;
       },
     },
@@ -291,21 +272,16 @@ test("permissions see rewritten mount sources and guard host destinations before
   const prompts: ToolHookCall[] = [];
   chat.permissions.prompt = async (call: ToolHookCall): Promise<"once" | "deny"> => {
     prompts.push(call);
-    if (call.name !== "launch_container") return "deny";
+    if (call.name !== "copy_to_container") return "deny";
     await symlink(outside, join(project, "new"));
     return "once";
   };
-  assert.match(await invoke("launch_container", { image: "busybox" }), /Permission denied/);
-  assert.deepEqual(prompts[0]?.arguments, {
-    image: "busybox",
-    mounts: [
-      { source: outside, target: "/src" },
-      { source: join(project, "new"), target: "/work" },
-    ],
-  });
-  const args = { container: "a", source: "/file", path: join(project, "link/out") };
+  const upload = { container: "a", path: "local", target: "/file" };
+  assert.match(await invoke("copy_to_container", upload), /Permission denied/);
+  assert.deepEqual(prompts[0]?.arguments, { ...edited, path: join(project, "new") });
+  const args = { container: "a", source: "/file", path: "out" };
   assert.match(await invoke("extract_container_files", args), /Permission denied/);
-  assert.deepEqual(prompts[1]?.arguments, { ...args, path: join(outside, "out") });
+  assert.deepEqual(prompts[1]?.arguments, { ...args, path: join(project, "out") });
   assert.match(
     await invoke("exec_container", { container: "a", command: "true" }),
     /Permission denied/,

@@ -29,8 +29,8 @@ Trace one concrete request from input to side effect and back through the [sessi
 ### Files and containers
 
 - Resolve host paths against the launch directory before checking scope. Review absolute paths, `..`, symlinked parents, and destinations that do not exist yet. Block approval if a resolved target changes while waiting. Rechecking is not an atomic guarantee against concurrent filesystem changes.
-- The generic path check covers the top-level `path`, not arbitrary nested arguments. Account for every additional source and destination. For example, `launch_container` resolves host mount sources separately and requires a tool-level decision even for local mounts.
-- Review [container tools](docs/tools.md#containers) independently. Denying launch does not prevent `exec_container` from running in an existing container. Read-only mounts still expose data; writable mounts and extraction can overwrite host files. Preserve read-only mount defaults and loopback port binding. A client timeout does not guarantee the process stopped.
+- Container launches must not accept host mounts. Keep the host side of each copy in the top-level `path`. Apply the same approval policy as other tools and enforce Git ignore rules in both directions even when a copy is automatically approved. Never pass a host directory to `cp` or let an extraction write unchecked paths into the project.
+- Review [container tools](docs/tools.md#containers) independently. Denying launch does not prevent `exec_container` from running in an existing container. Existing containers may already have access to host data. Preserve loopback port binding. A client timeout does not guarantee the process stopped.
 
 ### Disclosure and presentation
 

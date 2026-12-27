@@ -111,7 +111,8 @@ export async function runChat(
         break;
       case "permissions":
         chat.permissions.setMode(value);
-        if (value === "intelligent" && !chat.decisionModel) await chat.decisionSelection.ensure();
+        if (chat.permissions.usesDecisionModel && !chat.decisionModel)
+          await chat.decisionSelection.ensure();
         break;
     }
     screen.notice = notice;

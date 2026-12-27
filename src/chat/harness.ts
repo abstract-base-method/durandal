@@ -65,7 +65,7 @@ export async function createRuntime(
   );
   const decision = new DecisionModel(
     models,
-    (): boolean => permissions.mode === "intelligent",
+    (): boolean => permissions.usesDecisionModel,
     options.decisionModel,
   );
   permissions.review = async (
@@ -79,7 +79,7 @@ export async function createRuntime(
       return await reviewPermission(await decision.require(), root, base, call, api, context);
     } catch {
       context.abortSignal?.throwIfAborted();
-      if (permissions.mode !== "intelligent") return false;
+      if (!permissions.usesDecisionModel) return false;
       const failure = decision.fail(
         `Intelligent permissions could not use decision model ${decision.name}. Check provider access or use --permissions ask.`,
       );
