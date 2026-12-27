@@ -23,3 +23,40 @@ jobs:
       - name: Check types, lint and formatting without writing files
         run: npm run check
       - run: npm test
+
+  nix:
+    name: Nix (${{ matrix.system }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, system: x86_64-linux }
+          - { runner: macos-15, system: aarch64-darwin }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install upstream Nix
+        working-directory: ${{ runner.temp }}
+        shell: bash
+        env:
+          NIX_VERSION: "2.36.1"
+          INSTALL_SHA256: 70747cfedea7aa9306e0aed7344736d95602c7c85578a2d4b5f23e9a3f1bcd36
+        run: |
+          curl --fail --silent --show-error --location --retry 3 \
+            "https://releases.nixos.org/nix/nix-$NIX_VERSION/install" -o install-nix
+          echo "$INSTALL_SHA256  install-nix" | shasum -a 256 -c -
+          echo 'experimental-features = nix-command flakes' > nix.conf
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            echo 'ssl-cert-file = /etc/ssl/cert.pem' >> nix.conf
+          fi
+          sh install-nix --daemon --yes --no-channel-add --nix-extra-conf-file nix.conf
+      - name: Check the flake and smoke-test the default package
+        shell: bash
+        run: |
+          source /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh
+          nix flake check --no-update-lock-file -L
+          nix build --no-update-lock-file -L ".#packages.${{ matrix.system }}.default"
+          ./result/bin/durandal --help | grep -Fx 'durandal --list'

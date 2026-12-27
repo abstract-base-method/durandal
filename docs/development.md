@@ -12,7 +12,17 @@ npm run build
 
 Pull requests run the first two commands. Formatting differences fail the check. Run `npm run format` to fix them locally. Tests use local providers and temporary projects, so you do not need an API key.
 
-If you change the lockfile, run `prefetch-npm-deps package-lock.json` and update `npmDepsHash` in [nix/package.nix](../nix/package.nix). Run `nix flake check` to build and test the Nix package.
+## Verify the Nix package
+
+Pull requests and tag builds also run `nix flake check --no-update-lock-file -L` on x64 Linux and Apple silicon macOS. Each runner builds the native package with the Bun version in `package-lock.json`, runs the tests, and checks the installed CLI. CI then builds the default flake output and checks its help text.
+
+After changing `package-lock.json`, compute the dependency hash with the tool from the locked nixpkgs revision.
+
+```sh
+nix shell --inputs-from . --no-update-lock-file nixpkgs#prefetch-npm-deps -c prefetch-npm-deps package-lock.json
+```
+
+Update `npmDepsHash` in [nix/package.nix](../nix/package.nix) with the result and rerun the flake check. Commit the hash and npm lockfile together.
 
 ## Build release artifacts
 
