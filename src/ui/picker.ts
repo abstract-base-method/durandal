@@ -61,6 +61,7 @@ export class Picker {
 
   private hint(busy: boolean): string {
     const { kind, values } = this.options;
+    if (kind === "theme") return "live preview · Enter to save";
     if (kind === "permissions") return "this session only";
     if (kind === "effort" && values.length === 1) return "fixed for this model";
     if (busy) return "next turn";
@@ -74,7 +75,7 @@ export class Picker {
     const count = Math.max(1, Math.min(7, limit - 1));
     const first = Math.max(0, this.index - count + 1);
     const rows = this.matches.slice(first, first + count).map((name: string, i: number): string => {
-      const description = kind === "model" ? undefined : labels[name];
+      const description = kind === "model" || kind === "theme" ? undefined : labels[name];
       const label = clean(name) + (name === current ? " ✓" : "");
       const selected = i + first === this.index;
       if (!description) return style.choice(label, selected);

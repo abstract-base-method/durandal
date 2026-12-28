@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Storage } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
@@ -13,6 +13,10 @@ export function generateSessionName(): string {
 
 // On macOS, Bun needs write access to recreate SQLite's WAL sidecars after the last close.
 const readOnly = !(process.platform === "darwin" && "bun" in process.versions);
+
+function databasePath(cwd: string): string {
+  return resolve(cwd, ".durandal", "sessions.db");
+}
 
 function hasTable(db: DatabaseSync, table: string): boolean {
   return (
@@ -39,8 +43,8 @@ export class SessionStore {
       throw new Error("Use 1–64 letters, numbers, underscores or hyphens for the session name.");
     this.name = name;
     this.base = resolve(cwd);
-    this.directory = join(this.base, ".durandal");
-    this.path = join(this.directory, "sessions.db");
+    this.path = databasePath(this.base);
+    this.directory = dirname(this.path);
   }
 
   exists(): boolean {
@@ -62,6 +66,30 @@ export class SessionStore {
       if (typeof name === "string" && sessionNamePattern.test(name)) sessions.push(name);
     }
     return sessions;
+  }
+
+  static themePreference(cwd: string): string | undefined {
+    const path = databasePath(cwd);
+    if (!existsSync(path)) return;
+    using db = new DatabaseSync(path, { readOnly });
+    if (!hasTable(db, "theme_preference")) return;
+    const row = db.prepare("SELECT name FROM theme_preference WHERE id=1").get();
+    if (!row) return;
+    const { name } = row;
+    return typeof name === "string" ? name : undefined;
+  }
+
+  rememberTheme(name: string): void {
+    mkdirSync(this.directory, { recursive: true, mode: 0o700 });
+    using db = new DatabaseSync(this.path);
+    db.exec(`
+      PRAGMA busy_timeout=5000;
+      CREATE TABLE IF NOT EXISTS theme_preference(
+        id INTEGER PRIMARY KEY CHECK(id=1),
+        name TEXT NOT NULL
+      ) STRICT
+    `);
+    db.prepare("INSERT OR REPLACE INTO theme_preference(id, name) VALUES (1, ?)").run(name);
   }
 
   preference(): { name: string; effort: string } | undefined {

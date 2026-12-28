@@ -28,6 +28,7 @@ ${[command, ...optional].join(" ")}
 ${standalone.join("\n")}
 
 Configuration (later settings override earlier ones)
+  Project theme saved by /theme
   $XDG_CONFIG_HOME/durandal/durandal.toml
     Defaults to ~/.config/durandal/durandal.toml
   ./durandal.toml

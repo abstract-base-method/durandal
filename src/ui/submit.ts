@@ -7,6 +7,8 @@ export interface Actions extends CommandActions {
   readonly catalog: readonly string[];
   readonly efforts: readonly string[];
   readonly modes: readonly string[];
+  readonly themes: readonly string[];
+  previewTheme(name: string | undefined): void;
   choose(kind: Setting, value: string): void;
   agents: Chat["agents"];
   abort(): void;
@@ -22,8 +24,12 @@ export function settings(
     actions.choose(kind, query);
     return;
   }
-  const values =
-    kind === "model" ? actions.catalog : kind === "effort" ? actions.efforts : actions.modes;
+  const values = {
+    model: actions.catalog,
+    effort: actions.efforts,
+    permissions: actions.modes,
+    theme: actions.themes,
+  }[kind];
   if (!values.length)
     actions.warn(kind === "model" ? setupHint : "Choose a model with /model first.");
   else screen.showPicker(kind, values, query);

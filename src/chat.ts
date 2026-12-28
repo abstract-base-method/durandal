@@ -55,6 +55,9 @@ export async function openChat(
     get reviewing(): boolean {
       return turns.reviewing;
     },
+    rememberTheme(name: string): void {
+      conversation.store?.rememberTheme(name);
+    },
     selectModel: select,
     async setEffort(level: string): Promise<void> {
       const name = selection.queued?.name ?? selection.name;

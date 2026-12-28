@@ -26,7 +26,11 @@ function inputWindow(t: TestContext): InputWindow {
   const unbind = bindInput(tui, screen, {
     catalog,
     efforts: ["off", "low", "high"],
+    themes: ["marathon", "system"],
     modes: ["ask", "deny-all"],
+    previewTheme(name: string | undefined): void {
+      events.push(`preview ${name ?? "off"}`);
+    },
     choose(kind: string, value: string): void {
       events.push(`${kind} ${value}`);
     },

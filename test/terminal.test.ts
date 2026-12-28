@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { readFile, readlink, symlink, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { type TestContext, test } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import {
@@ -9,17 +11,27 @@ import {
 } from "@earendil-works/pi-ai";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { MemoryStorage } from "@earendil-works/pi-durable";
-import { stripTerminalSequences } from "@earendil-works/pi-tui";
+import {
+  backgroundAnsi,
+  getTerminalColorMode,
+  parseColor,
+  stripTerminalSequences,
+} from "@earendil-works/pi-tui";
 import type { Line } from "../src/chat/line.ts";
 import type { Chat } from "../src/chat/session.ts";
+import { SessionStore } from "../src/chat/session-store.ts";
 import { openChat } from "../src/chat.ts";
+import { parseOptions } from "../src/cli/parse-options.ts";
 import { runChat } from "../src/ui/terminal.ts";
 import { ThemedTui } from "../src/ui/theme/themed-tui.ts";
+import { themes } from "../src/ui/theme/themes.ts";
 import { fauxUse, withClassifier } from "./faux-models.ts";
+import { temporaryProject } from "./temporary-project.ts";
 import { VirtualTerminal } from "./virtual-terminal.ts";
 
 interface TerminalSession {
   terminal: VirtualTerminal;
+  tui: ThemedTui;
   chat: Chat;
   running: Promise<void>;
   submit(text: string): void;
@@ -31,6 +43,7 @@ async function startTerminal(
   provider: Parameters<ModelRuntime["registerNativeProvider"]>[0],
   model?: string,
   startIntelligent: boolean = false,
+  cwd?: string,
 ): Promise<TerminalSession> {
   const runtime = await ModelRuntime.create({
     credentials: new InMemoryCredentialStore(),
@@ -38,19 +51,23 @@ async function startTerminal(
     refreshOnCreate: false,
   });
   runtime.registerNativeProvider(provider);
-  const chat = await openChat(new MemoryStorage(), runtime, {
+  const storage = cwd ? new SessionStore("test", cwd) : new MemoryStorage();
+  const options = cwd
+    ? parseOptions([], { HOME: cwd }, cwd)
+    : { theme: undefined, themeName: "system", configuredTheme: undefined, themes };
+  const chat = await openChat(storage, runtime, {
     model,
     ...(startIntelligent && { permissions: { mode: "intelligent" } }),
   });
   const terminal = new VirtualTerminal();
-  const tui = new ThemedTui(terminal, undefined);
+  const tui = new ThemedTui(terminal, options.theme);
   tui.start();
   t.after(async (): Promise<void> => {
     tui.stop({ preserveScreen: true });
     await chat.close();
     await runtime.dispose();
   });
-  const running = runChat(tui, chat, runtime);
+  const running = runChat(tui, chat, runtime, options);
   function frame(): string {
     tui.renderNow();
     return tui.getScreenLines().map(stripTerminalSequences).join("\n");
@@ -71,8 +88,116 @@ async function startTerminal(
     if (chat.model) assert.doesNotMatch(view, /No model selected/);
     assert.doesNotMatch(view, /Working/);
   });
-  return { terminal, chat, running, frame, submit };
+  return { terminal, tui, chat, running, frame, submit };
 }
+
+test("theme highlights preview without saving and restore on cancellation or save failure", async (t: TestContext): Promise<void> => {
+  t.mock.property(process, "env", { ...process.env, NO_COLOR: "" });
+  const cwd = await temporaryProject(t);
+  const { provider } = fauxProvider();
+  const { terminal, tui, chat, running, submit, frame } = await startTerminal(
+    t,
+    provider,
+    undefined,
+    false,
+    cwd,
+  );
+  function expectTheme(name: string): void {
+    const palette = themes.get(name);
+    assert.ok(palette);
+    frame();
+    const background = backgroundAnsi(parseColor(palette.background), getTerminalColorMode());
+    assert.ok(tui.getScreenLines()[0]?.includes(background), name);
+    assert.deepEqual(tui.panel, parseColor(palette.panel));
+  }
+
+  submit("/theme eldritch");
+  submit("/theme");
+  terminal.input("\x1b[A");
+  assert.match(frame(), /eldritch ✓/);
+  assert.equal(tui.panel, undefined);
+  assert.equal(SessionStore.themePreference(cwd), "eldritch");
+  terminal.input("\x1b");
+  expectTheme("eldritch");
+
+  submit("/theme");
+  terminal.input("\x1b[B");
+  expectTheme("tokyonight");
+  assert.equal(SessionStore.themePreference(cwd), "eldritch");
+  terminal.input("m");
+  expectTheme("marathon");
+  terminal.input("x");
+  assert.match(frame(), /No matches/);
+  expectTheme("eldritch");
+  terminal.input("\x7f");
+  expectTheme("marathon");
+  terminal.input("\r");
+  expectTheme("marathon");
+  assert.equal(SessionStore.themePreference(cwd), "marathon");
+
+  t.mock.method(chat, "rememberTheme", (): void => {
+    throw new Error("Could not save theme");
+  });
+  submit("/theme");
+  for (const char of "eld") terminal.input(char);
+  expectTheme("eldritch");
+  terminal.input("\r");
+  await setImmediate();
+  assert.match(frame(), /Could not save theme/);
+  expectTheme("marathon");
+  submit("/quit");
+  await running;
+});
+
+test("/theme applies picker and direct choices without editing a managed config", async (t: TestContext): Promise<void> => {
+  t.mock.property(process, "env", { ...process.env, NO_COLOR: "" });
+  const cwd = await temporaryProject(t);
+  const managed = join(cwd, "managed.toml");
+  const config = join(cwd, "durandal.toml");
+  const source = 'theme = "system"\n[themes.dusk]\nbackground = "#112233"\npanel = "#445566"';
+  await writeFile(managed, source, { mode: 0o444 });
+  await symlink(managed, config);
+  const { provider } = fauxProvider();
+  const { terminal, tui, running, submit, frame } = await startTerminal(
+    t,
+    provider,
+    undefined,
+    false,
+    cwd,
+  );
+  submit("/theme");
+  assert.match(frame(), /Select theme[\s\S]*system ✓/);
+  terminal.input("\x1b");
+  assert.equal(SessionStore.themePreference(cwd), undefined);
+  submit("/theme");
+  for (const char of "dusk") terminal.input(char);
+  assert.match(frame(), /Select theme/);
+  const background = backgroundAnsi(parseColor("#112233"), getTerminalColorMode());
+  assert.ok(tui.getScreenLines()[0]?.includes(background));
+  assert.equal(SessionStore.themePreference(cwd), undefined);
+  terminal.input("\r");
+  assert.match(frame(), /Configured theme system/);
+  assert.ok(tui.getScreenLines()[0]?.includes(background));
+  assert.deepEqual(tui.panel, parseColor("#445566"));
+  assert.equal(SessionStore.themePreference(cwd), "dusk");
+  assert.equal(parseOptions([], { HOME: cwd }, cwd).themeName, "system");
+  submit("/theme unknown");
+  await setImmediate();
+  assert.match(frame(), /Unknown theme/);
+  assert.equal(SessionStore.themePreference(cwd), "dusk");
+  submit("/theme");
+  assert.match(frame(), /dusk ✓/);
+  terminal.input("\x1b");
+  submit("/theme system");
+  frame();
+  assert.ok(!tui.getScreenLines()[0]?.includes(background));
+  assert.equal(tui.panel, undefined);
+  assert.equal(SessionStore.themePreference(cwd), "system");
+  submit("/quit");
+  await running;
+  assert.equal(await readlink(config), managed);
+  assert.equal(await readFile(managed, "utf8"), source);
+});
 
 test("completed tool turns collapse and remain keyboard accessible", {
   timeout: 8000,

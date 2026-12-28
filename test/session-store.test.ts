@@ -8,10 +8,30 @@ import {
   fauxProvider,
   fauxToolCall,
 } from "@earendil-works/pi-ai";
+import { SessionStore } from "../src/chat/session-store.ts";
 import { openChat } from "../src/chat.ts";
 import { openSession } from "../src/cli/open-session.ts";
 import { fauxModels, fauxUse } from "./faux-models.ts";
 import { temporaryProject } from "./temporary-project.ts";
+
+test("project themes survive restarts independently of chats and model preferences", async (t: TestContext): Promise<void> => {
+  const cwd = await temporaryProject(t);
+  const { storage } = await openSession("first", cwd);
+  assert.equal(SessionStore.themePreference(cwd), undefined);
+  assert.equal(existsSync(storage.path), false);
+  storage.remember("demo/chat", "high");
+  assert.equal(SessionStore.themePreference(cwd), undefined);
+  const { models } = fauxModels();
+  const chat = await openChat(storage, models);
+  chat.rememberTheme("eldritch");
+  await chat.close();
+  const { storage: next } = await openSession("second", cwd);
+  assert.deepEqual(next.names(), []);
+  assert.deepEqual(next.preference(), { name: "demo/chat", effort: "high" });
+  next.remember("other/model", "low");
+  assert.equal(SessionStore.themePreference(cwd), "eldritch");
+  assert.equal(SessionStore.themePreference(await temporaryProject(t)), undefined);
+});
 
 test("SQLite persists separate named chats including tools, skipping no-turn launches", async (t: TestContext): Promise<void> => {
   const cwd = await temporaryProject(t);
