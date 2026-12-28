@@ -263,7 +263,7 @@ test("managed search refuses a labeled container with elevated privileges", asyn
   await fixture.install("podman", "privileged");
   const runtime = await ContainerRuntime.detect();
   assert.ok(runtime);
-  await assert.rejects(managedEndpoint(runtime), /conflicting SearXNG container/);
+  await assert.rejects(managedEndpoint(runtime), /Unexpected privileges or security options/);
   const calls = await fixture.calls();
   assert.equal(
     calls.some((call: unknown): boolean => Array.isArray(call) && call[1] === "run"),
@@ -274,6 +274,24 @@ test("managed search refuses a labeled container with elevated privileges", asyn
     false,
   );
 });
+
+for (const state of ["shared-tmpfs", "executable-tmpfs"] as const) {
+  test(`managed search refuses a Podman service with ${state}`, async (t: TestContext): Promise<void> => {
+    const fixture = await containerFixture(t);
+    await fixture.install("podman", state);
+    const runtime = await ContainerRuntime.detect();
+    assert.ok(runtime);
+    await assert.rejects(managedEndpoint(runtime), /Unexpected tmpfs mount options/);
+    const calls = await fixture.calls();
+    assert.equal(
+      calls.some(
+        (call: unknown): boolean =>
+          Array.isArray(call) && (call[1] === "run" || call[1] === "stop"),
+      ),
+      false,
+    );
+  });
+}
 
 test("a managed service launch stays in the timeline when the search request fails", async (t: TestContext): Promise<void> => {
   const runtime = await containerFixture(t);

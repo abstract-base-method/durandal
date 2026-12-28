@@ -3,6 +3,8 @@ import type { ContainerRuntime } from "../../core/container/index.ts";
 export const serviceName = "durandal-searxng";
 export const serviceLabel = "io.durandal.service=searxng";
 
+type InspectionRuntime = Pick<ContainerRuntime, "identity" | "capture">;
+
 function json(value: string): unknown {
   try {
     const parsed: unknown = JSON.parse(value);
@@ -21,7 +23,7 @@ function record(value: unknown): value is Record<string, unknown> {
 }
 
 function inspectFields(
-  runtime: ContainerRuntime,
+  runtime: InspectionRuntime,
   target: string,
   type: "container" | "image",
   signal: AbortSignal,
@@ -69,15 +71,18 @@ function requireArray(value: unknown, expected: readonly string[]): boolean {
 
 function validTmpfs(value: unknown, podman: boolean): boolean {
   if (!record(value) || Object.keys(value).length !== 2) return false;
+  const required = ["rw", "noexec", "nosuid", "nodev"];
+  // Podman reports its implicit private propagation and image copy-up defaults.
+  const allowed = new Set(podman ? [...required, "rprivate", "tmpcopyup"] : required);
   for (const target of ["/etc/searxng", "/var/cache/searxng"]) {
     const options = value[target];
     if (typeof options !== "string") return false;
-    const actual = options.split(",").sort();
-    const expected = ["nodev", "noexec", "nosuid", "rw"];
-    if (podman && actual.includes("tmpcopyup")) expected.push("tmpcopyup");
+    const flags = options.split(",");
+    const actual = new Set(flags);
     if (
-      actual.length !== expected.length ||
-      actual.some((item: string, index: number): boolean => item !== expected[index])
+      actual.size !== flags.length ||
+      required.some((flag: string): boolean => !actual.has(flag)) ||
+      flags.some((flag: string): boolean => !allowed.has(flag))
     )
       return false;
   }
@@ -97,8 +102,15 @@ function validMounts(value: unknown): boolean {
   return destinations.size === 2;
 }
 
+function requireManaged(condition: boolean, field: string): asserts condition {
+  if (!condition)
+    throw new Error(
+      `A conflicting SearXNG container exists; refusing to use it. Unexpected ${field}.`,
+    );
+}
+
 export async function inspectManaged(
-  runtime: ContainerRuntime,
+  runtime: InspectionRuntime,
   id: string,
   image: string,
   command: string,
@@ -139,30 +151,41 @@ export async function inspectManaged(
   const tmpfs = json(tmpfsText ?? "");
   const mounts = json(mountsText ?? "");
   const volumesFrom = json(volumesFromText ?? "");
-  if (
-    actualId !== id ||
-    (actualName !== `/${serviceName}` && actualName !== serviceName) ||
-    configuredImage !== image ||
-    privileged !== "false" ||
-    !requireArray(entrypoint, ["/bin/sh"]) ||
-    !requireArray(args, ["-ec", command]) ||
-    !record(labels) ||
-    labels["io.durandal.service"] !== "searxng" ||
-    !emptyArrayOrNull(binds) ||
-    !validMounts(mounts) ||
-    !emptyArrayOrNull(volumesFrom) ||
-    !['""', '"default"', '"bridge"', '"slirp4netns"', '"pasta"'].includes(networkText ?? "") ||
-    !validTmpfs(tmpfs, runtime.identity === "podman") ||
-    !emptyArrayOrNull(capAdd) ||
-    !emptyArrayOrNull(devices) ||
-    !emptyArrayOrNull(security) ||
-    !["null", '""', '"private"'].includes(pidMode ?? "") ||
-    !["null", '""', '"private"', '"shareable"'].includes(ipcMode ?? "") ||
-    !record(ports) ||
-    Object.keys(ports).length !== 1 ||
-    !Object.hasOwn(ports, "8080/tcp")
-  )
-    throw new Error("A conflicting SearXNG container exists; refusing to use it.");
+  requireManaged(
+    actualId === id &&
+      (actualName === `/${serviceName}` || actualName === serviceName) &&
+      configuredImage === image,
+    "container identity or image reference",
+  );
+  requireManaged(
+    requireArray(entrypoint, ["/bin/sh"]) &&
+      requireArray(args, ["-ec", command]) &&
+      record(labels) &&
+      labels["io.durandal.service"] === "searxng",
+    "entrypoint, command, or ownership label",
+  );
+  requireManaged(
+    privileged === "false" &&
+      emptyArrayOrNull(capAdd) &&
+      emptyArrayOrNull(devices) &&
+      emptyArrayOrNull(security),
+    "privileges or security options",
+  );
+  requireManaged(
+    emptyArrayOrNull(binds) && validMounts(mounts) && emptyArrayOrNull(volumesFrom),
+    "mounts or volumes",
+  );
+  requireManaged(validTmpfs(tmpfs, runtime.identity === "podman"), "tmpfs mount options");
+  requireManaged(
+    ['""', '"default"', '"bridge"', '"slirp4netns"', '"pasta"'].includes(networkText ?? "") &&
+      ["null", '""', '"private"'].includes(pidMode ?? "") &&
+      ["null", '""', '"private"', '"shareable"'].includes(ipcMode ?? ""),
+    "network, PID, or IPC mode",
+  );
+  requireManaged(
+    record(ports) && Object.keys(ports).length === 1 && Object.hasOwn(ports, "8080/tcp"),
+    "port bindings",
+  );
   const portBindings = ports["8080/tcp"];
   if (!Array.isArray(portBindings) || portBindings.length !== 1)
     throw new Error("Invalid SearXNG port binding.");

@@ -4,7 +4,7 @@ import type { TestContext } from "node:test";
 import { searchImage, searchStart } from "../src/tools/web/search/container.ts";
 import { temporaryProject } from "./temporary-project.ts";
 
-type State = "online" | "offline" | "stalled" | "privileged";
+type State = "online" | "offline" | "stalled" | "privileged" | "shared-tmpfs" | "executable-tmpfs";
 
 // Use real child processes with an isolated PATH. No test can reach a local daemon.
 export async function containerFixture(t: TestContext): Promise<{
@@ -30,7 +30,12 @@ export async function containerFixture(t: TestContext): Promise<{
         .map((line: string): unknown => JSON.parse(line));
     },
     async install(engine: "docker" | "podman", state: State = "online"): Promise<void> {
-      if (state === "privileged") await writeFile(join(bin, `${engine}-searxng`), "");
+      if (state === "privileged" || state === "shared-tmpfs" || state === "executable-tmpfs")
+        await writeFile(join(bin, `${engine}-searxng`), "");
+      const required =
+        state === "executable-tmpfs" ? "rw,exec,nosuid,nodev" : "rw,noexec,nosuid,nodev";
+      const propagation = state === "shared-tmpfs" ? "rshared" : "rprivate";
+      const tmpfs = engine === "podman" ? `${required},${propagation},tmpcopyup` : required;
       await writeFile(
         join(bin, engine),
         `#!${process.execPath}
@@ -40,7 +45,7 @@ const args = process.argv.slice(2);
 const fullId = "012345abcdef".repeat(5) + "0123";
 const isPodman = "${engine}" === "podman";
 const imageId = (isPodman ? "" : "sha256:") + "a".repeat(64);
-const tmpfs = "rw,noexec,nosuid,nodev" + (isPodman ? ",tmpcopyup" : "");
+const tmpfs = ${JSON.stringify(tmpfs)};
 const searxng = ${JSON.stringify(join(bin, `${engine}-searxng`))};
 appendFileSync(${JSON.stringify(log)}, JSON.stringify(["${engine}", ...args]) + "\\n");
 switch (args[0]) {
@@ -77,7 +82,7 @@ switch (args[0]) {
     } else {
       console.log([
         fullId,
-        "/durandal-searxng",
+        isPodman ? "durandal-searxng" : "/durandal-searxng",
         ${JSON.stringify(searchImage)},
         imageId,
         ${state === "privileged" ? '"true"' : '"false"'},
@@ -85,7 +90,7 @@ switch (args[0]) {
         JSON.stringify(["-ec", ${JSON.stringify(searchStart)}]),
         JSON.stringify({ "io.durandal.service": "searxng" }),
         JSON.stringify([]),
-        JSON.stringify([{ Type: "tmpfs", Destination: "/etc/searxng" }, { Type: "tmpfs", Destination: "/var/cache/searxng" }]),
+        JSON.stringify(isPodman ? [] : [{ Type: "tmpfs", Destination: "/etc/searxng" }, { Type: "tmpfs", Destination: "/var/cache/searxng" }]),
         "null",
         JSON.stringify("bridge"),
         JSON.stringify({
@@ -93,11 +98,11 @@ switch (args[0]) {
           "/var/cache/searxng": tmpfs,
         }),
         JSON.stringify({ "8080/tcp": [{ HostIp: "127.0.0.1", HostPort: "45678" }] }),
-        "null",
-        "null",
-        "null",
-        "null",
-        JSON.stringify("private"),
+        JSON.stringify(isPodman ? [] : null),
+        JSON.stringify(isPodman ? [] : null),
+        JSON.stringify(isPodman ? [] : null),
+        JSON.stringify(isPodman ? "private" : null),
+        JSON.stringify(isPodman ? "shareable" : "private"),
       ].join("\\n"));
     }
     break;
