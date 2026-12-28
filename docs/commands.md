@@ -89,6 +89,8 @@ Some terminals, such as Rex, also show whether Durandal is working, waiting for 
 
 ## Command-line options
 
+Run `durandal clean` to stop and remove Durandal's shared [SearXNG container](tools.md#search) on Docker or Podman. This command leaves configured servers and unrelated containers running. It works without a chat session or model credentials.
+
 Run `durandal` from your project directory. For example, start or resume `retry-fix` with manual approval:
 
 ```sh

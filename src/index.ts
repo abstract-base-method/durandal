@@ -1,14 +1,23 @@
+import { cleanSearch } from "@durandal/tools";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { ModelCatalog } from "./chat/catalog.ts";
 import { setupHint } from "./chat/setup-hint.ts";
 import { openChat } from "./chat.ts";
-import { command } from "./cli/command.ts";
+import { command, isCleanCommand } from "./cli/command.ts";
 import { help } from "./cli/help.ts";
 import { openSession } from "./cli/open-session.ts";
 import { parseOptions } from "./cli/parse-options.ts";
 import { runTerminal } from "./ui/terminal.ts";
 
 async function main(): Promise<void> {
+  if (isCleanCommand()) {
+    const stopped = await cleanSearch();
+    return console.log(
+      stopped
+        ? "Stopped Durandal's SearXNG container."
+        : "No running Durandal SearXNG container found.",
+    );
+  }
   const values = parseOptions();
   if (values.help) return console.log(help());
   const models = await ModelRuntime.create();

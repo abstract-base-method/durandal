@@ -32,9 +32,10 @@ export async function containerFixture(t: TestContext): Promise<{
       await writeFile(
         join(bin, engine),
         `#!${process.execPath}
-import { appendFileSync, copyFileSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { setTimeout } from "node:timers/promises";
 const args = process.argv.slice(2);
+const searxng = ${JSON.stringify(join(bin, `${engine}-searxng`))};
 appendFileSync(${JSON.stringify(log)}, JSON.stringify(["${engine}", ...args]) + "\\n");
 switch (args[0]) {
   case "info":
@@ -45,8 +46,22 @@ switch (args[0]) {
       process.exitCode = 1;
     }
     break;
-  case "ps": console.log("abc123  sandbox  alpine  Up"); break;
-  case "run": console.log("abc123"); break;
+  case "ps":
+    if (args.includes("label=io.durandal.service=searxng")) {
+      console.log("feedfeedfeed durandal-searxng-other");
+      if (existsSync(searxng)) console.log("012345abcdef durandal-searxng");
+    } else console.log("abc123  sandbox  alpine  Up");
+    break;
+  case "run":
+    if (args.includes("durandal-searxng")) {
+      writeFileSync(searxng, "", { flag: "wx" });
+      console.log("012345abcdef");
+    } else console.log("abc123");
+    break;
+  case "port":
+    console.error("runtime warning");
+    console.log("127.0.0.1:45678");
+    break;
   case "cp": {
     const [source, dest] = args.slice(2);
     const payload = ${JSON.stringify(join(bin, "payload"))};
@@ -61,7 +76,10 @@ switch (args[0]) {
     } else copyFileSync(payload, dest);
     break;
   }
-  case "stop": console.log(args.at(-1)); break;
+  case "stop":
+    if (args.at(-1) === "012345abcdef") unlinkSync(searxng);
+    console.log(args.at(-1));
+    break;
   case "exec":
     console.log("stdout text");
     console.error("stderr text");

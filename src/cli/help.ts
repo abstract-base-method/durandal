@@ -26,6 +26,8 @@ export function help(): string {
 
 ${[command, ...optional].join(" ")}
 ${standalone.join("\n")}
+${command} clean
+  Stop Durandal's shared SearXNG container.
 
 Configuration (later settings override earlier ones)
   Project theme saved by /theme

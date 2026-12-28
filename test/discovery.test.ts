@@ -29,6 +29,7 @@ test("list and search follow current permissions without exposing wrappers or as
     "read_file",
     "search_directory",
     "subagent",
+    "web_get",
     "write_content",
   ]);
   const exact = await request("search", { query: "READ_FILE" });

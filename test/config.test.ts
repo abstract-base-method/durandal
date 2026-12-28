@@ -283,11 +283,45 @@ test("the example leaves defaults intact and documents every setting", (t: TestC
     launchLogo: defaults.launchLogo,
     notifications: defaults.notifications,
     maxConcurrentCompletions: defaults.maxConcurrentCompletions,
+    web: {
+      searxngUrl: "https://search.example.org",
+      allowedDomains: ["example.org"],
+      deniedDomains: ["private.example.org"],
+    },
     permissions: permissions.mode,
     tools: Object.fromEntries(rules),
     themes: new Map([["dusk", { base: "marathon", ...defaults.theme }]]),
   } satisfies Required<Config>);
   assert.deepEqual(options({}, ["--theme", "dusk"]).theme, defaults.theme);
+});
+
+test("web settings merge by key and reject invalid server URLs and domain rules", (t: TestContext): void => {
+  const { options, user, local } = fixture(t);
+  user('[web]\nsearxngUrl = "http://localhost:8080"\nallowedDomains = ["example.com"]');
+  local('[web]\ndeniedDomains = ["blocked.example.com"]');
+  assert.deepEqual(options({ DURANDAL_CONFIG: '{"web":{"allowedDomains":[]}}' }).web, {
+    searxngUrl: "http://localhost:8080",
+    allowedDomains: [],
+    deniedDomains: ["blocked.example.com"],
+  });
+  for (const web of [
+    { searxngUrl: "file:///etc/hosts" },
+    { searxngUrl: "https://user:password@example.org/" },
+    { searxngUrl: "https://example.org?q=foo" },
+    { allowedDomains: ["*.example.com"] },
+    { deniedDomains: ["https://example.org"] },
+    { allowedDomains: ["foo..example.org"] },
+    { deniedDomains: "example.org" },
+    { blocklist: false },
+  ])
+    assert.throws(
+      (): Options => options({ DURANDAL_CONFIG: JSON.stringify({ web }) }),
+      /DURANDAL_CONFIG/,
+    );
+  assert.equal(
+    options({}, ["--tool", "web_get=deny", "--tool", "web_search=deny"]).permissions.mode,
+    "by-tool",
+  );
 });
 
 test("the example lists all choices for themes, permission modes, tool rules and bases", (): void => {

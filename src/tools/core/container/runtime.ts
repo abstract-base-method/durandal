@@ -7,6 +7,7 @@ type Engine = (typeof engines)[number];
 
 export type ContainerCommand =
   | { action: "ps"; options: string[] }
+  | { action: "port"; args: [container: string, port: string] }
   | { action: "run"; options: string[]; args: [image: string, ...string[]] }
   | {
       action: "exec";
@@ -24,6 +25,7 @@ async function invoke(
   command: ContainerCommand | { action: "info" },
   signal: AbortSignal | undefined,
   output?: ToolExecutionApi["output"],
+  diagnostics?: ToolExecutionApi["output"],
 ): Promise<void> {
   signal?.throwIfAborted();
   const args: string[] = [command.action];
@@ -35,14 +37,10 @@ async function invoke(
     signal,
     killSignal: "SIGKILL",
   });
-  if (output) {
-    child.stdout.setEncoding("utf8").on("data", output);
-    child.stderr.setEncoding("utf8").on("data", output);
-  } else {
-    // Runtime info is only an availability check.
-    child.stdout.resume();
-    child.stderr.resume();
-  }
+  if (output) child.stdout.setEncoding("utf8").on("data", output);
+  else child.stdout.resume();
+  if (diagnostics) child.stderr.setEncoding("utf8").on("data", diagnostics);
+  else child.stderr.resume();
   await new Promise<void>((resolve: () => void, reject: (error: Error) => void): void => {
     let failure: Error | undefined;
     child.once("error", (error: Error): void => {
@@ -68,19 +66,35 @@ export class ContainerRuntime {
   }
 
   static async detect(signal?: AbortSignal): Promise<ContainerRuntime | undefined> {
+    for await (const runtime of ContainerRuntime.available(signal)) return runtime;
+    return undefined;
+  }
+
+  static async *available(signal?: AbortSignal): AsyncGenerator<ContainerRuntime, void> {
     for (const engine of engines) {
       try {
         const timeout = AbortSignal.timeout(1000);
         const probe = signal ? AbortSignal.any([signal, timeout]) : timeout;
         await invoke(engine, { action: "info" }, probe);
         probe.throwIfAborted();
-        return new ContainerRuntime(engine);
       } catch {
         // A missing CLI, offline daemon or stalled probe disables this candidate.
         signal?.throwIfAborted();
+        continue;
       }
+      yield new ContainerRuntime(engine);
     }
-    return undefined;
+  }
+
+  // Machine-readable runtime output is separate from image pull progress and warnings.
+  async capture(command: ContainerCommand, signal: AbortSignal): Promise<string> {
+    let stdout = "";
+    await invoke(this.engine, command, signal, (chunk: string): void => {
+      if (stdout.length < 8192) stdout += chunk;
+    });
+    signal.throwIfAborted();
+    if (stdout.length >= 8192) throw new Error("Unexpected container runtime output.");
+    return stdout.trim();
   }
 
   async run(
@@ -95,7 +109,7 @@ export class ContainerRuntime {
     const signal =
       timeout && abortSignal ? AbortSignal.any([abortSignal, timeout]) : (timeout ?? abortSignal);
     try {
-      await invoke(this.engine, command, signal, api.output);
+      await invoke(this.engine, command, signal, api.output, api.output);
     } catch (error) {
       abortSignal?.throwIfAborted();
       if (timeout?.aborted)

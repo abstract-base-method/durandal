@@ -66,12 +66,24 @@
 # create_directory = "ask"
 # question = "allow"
 # subagent = "ask"
+# web_search = "ask"
+# web_get = "ask"
 # list_containers = "ask"
 # launch_container = "ask"
 # exec_container = "ask"
 # copy_to_container = "ask"
 # extract_container_files = "ask"
 # stop_container = "ask"
+
+## Omit searxngUrl to start a shared Docker or Podman container on first search.
+## A configured SearXNG server must support JSON. Run durandal clean to stop
+## Durandal's local container. The server you configure is never stopped.
+## Both web tools match domains and their subdomains. Omit allowedDomains for
+## unrestricted hosts except deniedDomains and the mandatory StevenBlack list.
+# [web]
+# searxngUrl = "https://search.example.org"
+# allowedDomains = ["example.org"]
+# deniedDomains = ["private.example.org"]
 
 ## No custom themes are defined by default. To create one, uncomment [themes.dusk]
 ## and set theme to "dusk" above. Use a unique name made of ASCII letters, digits,

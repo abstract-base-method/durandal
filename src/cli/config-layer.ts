@@ -1,3 +1,4 @@
+import { validateWebConfig, webSchema } from "@durandal/tools";
 import {
   bool,
   compile,
@@ -45,6 +46,7 @@ const schema = obj({
   maxConcurrentCompletions: opt(int({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER })),
   permissions: opt(permissionModeSchema),
   tools: opt(map(toolRuleSchema)),
+  web: opt(webSchema),
 });
 export type Config = Omit<Static<typeof schema>, "themes"> & {
   themes?: ReadonlyMap<string, Static<typeof customTheme>>;
@@ -60,6 +62,10 @@ export function overlay(base: Config, value: unknown): Config {
   const { tools, themes: custom, ...settings } = result.value;
   const { tools: inherited, ...previous } = base;
   const merged = { ...previous, ...settings, themes: new Map(base.themes) };
+  if (settings.web) {
+    validateWebConfig(settings.web);
+    merged.web = { ...base.web, ...settings.web };
+  }
   for (const [name, palette] of Object.entries(custom ?? {})) {
     if (!/^[a-zA-Z0-9_-]+$/.test(name) || themes.has(name))
       throw new Error(`Invalid or reserved custom theme name: ${name}.`);

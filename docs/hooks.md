@@ -4,13 +4,14 @@ Use permissions to control which tools can run. Use hooks to inspect or change m
 
 ## Configure tool access
 
-By default, Durandal allows `read_file`, `read_content`, `list_directory` and `search_directory` when the resolved path is inside the launch directory. It allows `question` without a separate approval. External reads, writes, directory creation, subagent calls and all container tools require approval.
+By default, Durandal allows `read_file`, `read_content`, `list_directory` and `search_directory` when the resolved path is inside the launch directory. It allows `question` without a separate approval. External reads, writes, directory creation, subagent calls, web access and all container tools require approval.
 
-To override individual defaults, add a `[tools]` table to your [configuration](setup.md#configure-durandal) or use `--tool`. For example, to block container launches while keeping the other defaults, use the following setting.
+To override individual defaults, add a `[tools]` table to your [configuration](setup.md#configure-durandal) or use `--tool`. For example, these rules block container launches including the [local SearXNG service](tools.md#search). If you configure an external search server, you can enable `web_search` independently.
 
 ```toml
 [tools]
 launch_container = "deny"
+web_search = "deny"
 ```
 
 Only `by-tool` reads the `[tools]` table. Use the exact [tool names](tools.md) and one of `ask`, `allow-all` (or `allow`), `allow-from-base`, `intelligent`, or `deny`. Setting `permissions = "by-tool"` or `--permissions by-tool` explicitly makes unlisted tools default to `ask`. Blocking `launch_container` does not prevent `exec_container` from running commands in existing containers.

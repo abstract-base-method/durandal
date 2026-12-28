@@ -1,5 +1,6 @@
 import { parseArgs } from "node:util";
 import type { Policy } from "@durandal/hooks/policy";
+import type { WebConfig } from "@durandal/tools";
 import { SessionStore } from "../chat/session-store.ts";
 import type { Palette } from "../ui/theme/palette.ts";
 import { defaultTheme, type ThemeOptions } from "../ui/theme/themes.ts";
@@ -20,6 +21,7 @@ export interface Options extends ThemeOptions {
   launchLogo: boolean;
   notifications: boolean;
   maxConcurrentCompletions: number;
+  web?: WebConfig;
 }
 
 export function parseOptions(
@@ -50,6 +52,7 @@ export function parseOptions(
   if (decisionModel !== undefined && !/^\S+$/.test(decisionModel))
     throw new Error("Use --decision-model with a model ID or provider/id.");
   return {
+    ...(config.web && { web: config.web }),
     maxConcurrentCompletions: limit,
     help: values.help,
     list: values.list,

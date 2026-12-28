@@ -6,6 +6,7 @@ import {
   discoverTools,
   isDiscoveryTool,
   type Transit,
+  WebPolicy,
   withDiscovery,
 } from "@durandal/tools";
 import type { Questions } from "@durandal/tools/questions";
@@ -95,9 +96,10 @@ export async function createRuntime(
     return agents.execute(...args);
   };
   const enabled = (name: string): boolean => permissions.enabled(name);
+  const web = new WebPolicy(options.web);
   const tools = options.tools ?? [
-    ...createTools(questions, transit, timeline.onRead, writeDiff),
-    ...(options.discoverTools ? await discoverTools(enabled, options.signal) : []),
+    ...createTools(questions, transit, timeline.onRead, writeDiff, web),
+    ...(options.discoverTools ? await discoverTools(enabled, options.signal, web) : []),
   ];
   const skills = options.tools ? [] : await discoverSkills(base, options.signal);
   const catalog = new Map<string, string>();

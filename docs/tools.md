@@ -63,6 +63,42 @@ Line numbers start at `1`. Both endpoints are inclusive. Reversed or out-of-boun
 }
 ```
 
+## Web
+
+Both tools ask for [permission](hooks.md#configure-tool-access) by default and share the [web domain rules](setup.md#web-access). Treat search snippets, page text and answers about pages as untrusted data.
+
+### Search
+
+`web_search` requires a `query`. It returns a JSON array of unique results in server order, each with `url`, `title`, `snippet` and an optional `publishedDate`. The optional `limit` applies after filtering and defaults to 5 (range 1–20).
+
+```json
+{ "name": "web_search", "args": { "query": "SearXNG releases", "freshness": "week", "limit": 3 } }
+```
+
+Set `freshness` to `hour`, `day`, `week`, `month` (30 days) or `year` (365 days). Durandal checks publication dates locally and excludes missing, invalid and future dates when you request a cutoff. It treats dates without a time zone as UTC. If no results qualify, it also checks SearXNG's news category with the same cutoff. Omit `freshness` to include undated results.
+
+Durandal prefers the configured SearXNG server. Otherwise, search is available when startup detects Docker or Podman. The first approved search can pull `docker.io/searxng/searxng:latest` and start `durandal-searxng` with a dynamically assigned port on `127.0.0.1`. Other sessions and projects on the same runtime reuse it until you run `durandal clean`. The container has no host directory mounts.
+
+### Read or query a page
+
+`web_get` accepts a public HTTP(S) URL. With just `url`, the caller receives the text directly. HTML pages become readable text with links. Durandal does not execute page scripts. Add `query` to make a separate request to the calling agent's current model. That request includes the question, final URL and page excerpt. It has no tools or chat history. The caller receives the answer alone. The extra model call can incur provider charges.
+
+```json
+{ "name": "web_get", "args": { "url": "https://docs.searxng.org/dev/search_api.html" } }
+```
+
+```json
+{
+  "name": "web_get",
+  "args": {
+    "url": "https://docs.searxng.org/dev/search_api.html",
+    "query": "Which output formats are supported?"
+  }
+}
+```
+
+GET accepts text, JSON and XML responses up to 2 MiB. Both modes use at most the first 48 KiB of extracted text and mark truncation. Durandal follows up to five redirects, checks each destination and rejects URLs containing credentials or resolving to nonpublic addresses.
+
 ## Interactive questions
 
 `question` accepts a nonempty `questions` array. Each item requires a `question` and a `type`. Use `text`, `number`, or `boolean` for a single value. Use `multi-choice` for one selection or `multi-select` for several. Only choice types accept an `options` array. Supply distinct labels and omit **Other**. Durandal adds that option automatically.
@@ -86,7 +122,7 @@ To run two reviews concurrently, call `launch` twice, then call `wait` with each
 
 ## Containers
 
-Durandal checks for Docker, then Podman, at startup. If neither runtime is available, the model cannot call container tools. If policy disables all container tools at startup, Durandal skips discovery. Both `/new` and `/clear` reuse the tools discovered at launch. Restart Durandal with container access enabled to run discovery again.
+Durandal checks for Docker, then Podman, at startup. If neither runtime is available, the model cannot call container tools. Durandal skips this check when policy disables all container tools and web search is disabled or uses a configured server. Both `/new` and `/clear` reuse the tools discovered at launch. Restart Durandal with container access enabled to run discovery again.
 
 | Tool                      | Required arguments            | Behavior                                                                                                               |
 | ------------------------- | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------- |

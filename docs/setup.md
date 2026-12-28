@@ -110,6 +110,23 @@ Durandal reads settings in the following order. Later settings override earlier 
 
 See [durandal.example.toml](../durandal.example.toml) for model defaults, custom themes, and per-tool rules. To change the permission mode for a single launch, run `durandal --permissions ask`.
 
+### Web access
+
+With a working Docker or Podman runtime, the first approved `web_search` call starts a shared SearXNG container. Run `durandal clean` to stop it. To use an existing server, set `searxngUrl` to its base URL and enable `json` in the server's [search formats](https://docs.searxng.org/dev/search_api.html). This also enables search on machines without a container runtime. `web_get` works independently of SearXNG.
+
+Each setting below is optional. For example, this configuration limits results and GET requests to `example.org` and its subdomains, excluding the `private.example.org` subtree.
+
+```toml
+[web]
+searxngUrl = "https://search.example.net"
+allowedDomains = ["example.org"]
+deniedDomains = ["private.example.org"]
+```
+
+Use bare domain names. Omit `allowedDomains` to allow all domains that pass the blocklists. An empty allowlist allows none. Later configuration layers replace individual settings, including entire domain arrays. The [StevenBlack unified hosts list with gambling, porn and social extensions](https://github.com/StevenBlack/hosts/blob/master/alternates/gambling-porn-social/readme.md) and `deniedDomains` always take precedence.
+
+Durandal downloads the hosts file from `raw.githubusercontent.com` on first approved use and caches it in memory for one hour. If the download fails or the entry count does not match, both tools fail closed. Domain rules apply to search results, GET destinations, redirects and extracted links. The blocklist download and the configured search server are separate infrastructure requests. SearXNG receives the query and can pass it to its search engines. See [Web tools](tools.md#web) for examples.
+
 ### Appearance
 
 Use `/theme` to preview built-in and custom themes. Move with **↑** and **↓** or type to filter. The UI previews the highlighted theme. Press **Enter** to save it or **Esc** to restore the previous theme. You can also apply a theme directly with `/theme eldritch` or `/theme system` for terminal colors. Durandal saves the name in `.durandal/sessions.db` for all sessions in this project, without editing your config files.
