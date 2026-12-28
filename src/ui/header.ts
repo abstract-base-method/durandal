@@ -36,6 +36,11 @@ export function headerRows(
     rows.push(truncateToWidth(decision, width));
   }
   if (title) rows.push(truncateToWidth(` ${bold(title)}`, width));
+  if (screen.goal) {
+    const { status, summary } = screen.goal;
+    const label = status === "active" ? accent("◉ Goal active") : brand("✓ Goal complete");
+    rows.push(truncateToWidth(` ${bold(label)} ${dim("·")} ${summary}`, width, "…"));
+  }
   rows.push(style.divider(width));
   if (rows.length < 3) rows.push("");
   return rows;

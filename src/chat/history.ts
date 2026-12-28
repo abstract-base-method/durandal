@@ -3,7 +3,7 @@ import { AssistantEntry, type ContextView, UserEntry } from "@earendil-works/pi-
 import { agentId } from "./agent-id.ts";
 import { instructionEvent } from "./instructions.ts";
 import type { Line, ToolLine } from "./line.ts";
-import { messageEvent, toolEvent } from "./timeline.ts";
+import { goalEvent, messageEvent, toolEvent } from "./timeline.ts";
 
 function hasMultipleCalls(message: AssistantMessage): boolean {
   let count = 0;
@@ -38,14 +38,17 @@ export function history({ entries }: ContextView): Line[] {
       }
       continue;
     }
-    if (!UserEntry.is(entry) && !AssistantEntry.is(entry)) continue;
+    const goal = goalEvent.is(entry) ? entry.data.goal : undefined;
+    if (!goal && !UserEntry.is(entry) && !AssistantEntry.is(entry)) continue;
     for (const message of entry.model ?? []) {
       if (message.role !== "user" && message.role !== "assistant") continue;
       // A tool-only reply still starts a new group, even without visible text.
       group =
         message.role === "assistant" && hasMultipleCalls(message) ? entry.byTaskId : undefined;
       const text = contentText(message.content);
-      if (text) lines.push({ role: message.role, text });
+      if (!text) continue;
+      if (message.role === "user" && goal) lines.push({ role: "user", text, goal });
+      else lines.push({ role: message.role, text });
     }
   }
   return lines;

@@ -6,6 +6,7 @@ import {
   fauxAssistantMessage,
 } from "@earendil-works/pi-ai";
 import { MemoryStorage } from "@earendil-works/pi-durable";
+import type { Line } from "../src/chat/line.ts";
 import { openChat } from "../src/chat.ts";
 import { fauxModels } from "./faux-models.ts";
 
@@ -117,4 +118,63 @@ test("interrupting a reviewer stops the goal and applies the queued model", {
   assert.equal(chat.reviewing, false);
   await chat.send("resume");
   assert.equal((await chat.history()).at(-1)?.text, "next");
+});
+
+test("steering joins the live worker and supersedes a stale blocked review", {
+  timeout: 5000,
+}, async (t: TestContext): Promise<void> => {
+  const { models, faux } = fauxModels();
+  const chat = await openChat(new MemoryStorage(), models);
+  t.after((): Promise<void> => chat.close());
+  const calls: string[] = [];
+  const respond = (text: string): FauxResponseFactory => {
+    const reply: FauxResponseFactory = (context) => {
+      calls.push(`${chat.reviewing} ${JSON.stringify(context.messages)}`);
+      if (calls.length === 3) assert.ok(chat.steer("Use the sample data"));
+      return fauxAssistantMessage(text);
+    };
+    return reply;
+  };
+  faux.setResponses([
+    respond("First pass"),
+    respond("Which data?"),
+    respond('{"status":"blocked","reason":"Missing data"}'),
+    respond("Updated"),
+    respond('{"status":"complete"}'),
+  ]);
+  assert.equal(chat.steer("not active"), false);
+  const goal = chat.goal("Build a report");
+  assert.ok(chat.steer("Include totals"));
+  await goal;
+  assert.equal(chat.steer("already done"), false);
+  assert.equal(calls.length, 5);
+  assert.match(calls[1] ?? "", /^false .*Include totals/);
+  assert.match(calls[2] ?? "", /^true .*Include totals/);
+  assert.match(calls[3] ?? "", /^false .*Use the sample data/);
+  assert.match(calls[4] ?? "", /^true .*Include totals.*Use the sample data.*Updated/);
+  const history = await chat.history();
+  assert.deepEqual(
+    history.filter((line: Line): boolean => line.role === "user"),
+    [
+      { role: "user", text: "Build a report", goal: "start" },
+      { role: "user", text: "Include totals", goal: "steer" },
+      { role: "user", text: "Use the sample data", goal: "steer" },
+    ],
+  );
+});
+
+test("a failed goal doesn't deliver queued steering on the next ordinary turn", async (t: TestContext): Promise<void> => {
+  const { models, faux } = fauxModels();
+  const chat = await openChat(new MemoryStorage(), models);
+  t.after((): Promise<void> => chat.close());
+  faux.setResponses([
+    fauxAssistantMessage("", { stopReason: "error", errorMessage: "worker failed" }),
+    fauxAssistantMessage("ordinary reply"),
+  ]);
+  const goal = chat.goal("Try this");
+  assert.ok(chat.steer("held"));
+  await assert.rejects(goal, /worker failed/);
+  await chat.send("another task");
+  assert.doesNotMatch(JSON.stringify(await chat.history()), /held/);
+  assert.equal(faux.state.callCount, 2);
 });

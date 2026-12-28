@@ -18,8 +18,9 @@ import {
 } from "@earendil-works/pi-durable";
 import { agentId } from "./agent-id.ts";
 import { instruct } from "./instructions.ts";
-import type { AgentMessage, ToolLine } from "./line.ts";
+import type { AgentMessage, GoalInput, ToolLine } from "./line.ts";
 
+export const goalEvent = defineEntry<{ goal: GoalInput }>("durandal.goal");
 export const messageEvent = defineEntry<AgentMessage>("durandal.transit");
 
 type ToolEvent = Omit<ToolLine, "role" | "order"> & { task: number };

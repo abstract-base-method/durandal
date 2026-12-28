@@ -3,6 +3,7 @@ import type { Line } from "../chat/line.ts";
 import { type Chat, DecisionModelError, type Prompt } from "../chat/session.ts";
 import { setupHint } from "../chat/setup-hint.ts";
 import type { Screen } from "./screen.ts";
+import { style } from "./style.ts";
 import type { TerminalStatus } from "./terminal-status.ts";
 
 type Work = Prompt | { kind: "new" } | { kind: "reset" } | { kind: "resume" };
@@ -29,8 +30,32 @@ export async function createTurnQueue(
   let history = await chat.history();
   let interrupted = false;
   let revision = 0;
+  let shownSteers = 0;
   let titleRequest: AbortController | undefined;
+  let summaryRequest: AbortController | undefined;
   let closed = false;
+
+  function clearGoal(): void {
+    summaryRequest?.abort();
+    screen.goal = undefined;
+  }
+
+  function startGoal(text: string): void {
+    screen.goal = { status: "active", summary: style.singleLine(text) };
+    summaryRequest = new AbortController();
+    const signal = AbortSignal.any([summaryRequest.signal, AbortSignal.timeout(15000)]);
+    chat
+      .requestGoalSummary(text, signal)
+      .then((result: string | undefined): void => {
+        if (signal.aborted || !screen.goal || !result) return;
+        const summary = style.singleLine(result);
+        if (summary) screen.goal.summary = summary;
+        tui.requestRender();
+      })
+      .catch((): void => {
+        // The request itself remains visible if the optional summary fails.
+      });
+  }
 
   function refreshTitle(): void {
     if (closed || !chat.model) return;
@@ -66,16 +91,21 @@ export async function createTurnQueue(
       return;
     }
     if (work.kind === "reset") return chat.reset();
-    transcript.setHistory([...history, { role: "user", text: work.text }]);
+    transcript.setHistory([
+      ...history,
+      { role: "user", text: work.text, ...(work.kind === "goal" && { goal: "start" }) },
+    ]);
     tui.scrollToBottom();
     if (work.kind === "goal") {
+      startGoal(work.text);
       await chat.goal(work.text);
-      screen.notice = "Goal complete.";
+      if (screen.goal && !interrupted) screen.goal.status = "complete";
     } else await chat.send(work.text);
   }
 
   async function run(work: Work): Promise<void> {
     interrupted = false;
+    clearGoal();
     if (work.kind === "new" || work.kind === "reset") titleRequest?.abort();
     let failed = false;
     const isPrompt = work.kind === "message" || work.kind === "goal";
@@ -84,6 +114,7 @@ export async function createTurnQueue(
       status.setTurn("working");
     }
     const started = Date.now();
+    shownSteers = 0;
     screen.turn = { started, reviewing: false, pending };
     screen.notice = "";
     let ticks = 0;
@@ -99,6 +130,7 @@ export async function createTurnQueue(
       screen.warn(error);
     } finally {
       clearInterval(timer);
+      if (screen.goal?.status === "active") clearGoal();
       const duration = Date.now() - started;
       history = await chat.history();
       screen.turn = undefined;
@@ -133,6 +165,13 @@ export async function createTurnQueue(
       .history()
       .then((lines: Line[]): void => {
         if (!isCurrent()) return;
+        if (turn.steering) {
+          const placed = lines
+            .slice(history.length)
+            .filter((line: Line): boolean => line.role === "user" && line.goal === "steer").length;
+          turn.steering.splice(0, placed - shownSteers);
+          shownSteers = placed;
+        }
         transcript.setHistory(lines);
         tui.requestRender();
       })
@@ -159,7 +198,10 @@ export async function createTurnQueue(
       }
       editor.addToHistory(draft);
       if (screen.turn) {
-        pending.push(prompt);
+        if (prompt.kind === "message" && chat.steer(prompt.text)) {
+          screen.turn.steering ??= [];
+          screen.turn.steering.push(prompt.text);
+        } else pending.push(prompt);
         tui.requestRender();
       } else run(prompt).catch(fail);
     },
@@ -171,10 +213,12 @@ export async function createTurnQueue(
     },
     abort(): void {
       interrupted = true;
+      clearGoal();
       chat.abort().catch(screen.warn);
     },
     close(): void {
       closed = true;
+      clearGoal();
       titleRequest?.abort();
       revision++;
       stopHistory();

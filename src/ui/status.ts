@@ -20,9 +20,12 @@ export function statusRows(screen: Screen, width: number, limit: number): string
     const pulse =
       style.rule("╱".repeat(offset)) + style.brand("█") + style.rule("╱".repeat(3 - offset));
     const rows: string[] = [];
+    const steering = screen.turn.steering;
+    if (steering?.length)
+      rows.push(accent(`  Steering (${steering.length}) · ${style.singleLine(steering[0] ?? "")}`));
     const next = screen.turn.pending[0];
     if (next) {
-      const preview = clean(next.text).replace(/\s+/g, " ");
+      const preview = style.singleLine(next.text);
       rows.push(
         accent(
           `  Queued (${screen.turn.pending.length}) · ${next.kind === "goal" ? "/goal " : ""}${preview}`,

@@ -29,9 +29,12 @@ export class Screen {
   model: string | undefined;
   decisionModel: string | undefined;
   private decisionSource: string | undefined;
+  goal: { status: "active" | "complete"; summary: string } | undefined;
   notice = "";
   help = false;
-  turn: { started: number; reviewing: boolean; pending: readonly Prompt[] } | undefined;
+  turn:
+    | { started: number; reviewing: boolean; pending: readonly Prompt[]; steering?: string[] }
+    | undefined;
   picker: Picker | undefined;
   mode: Chat["permissions"]["mode"];
   effort: Chat["effort"] = "off";
@@ -89,11 +92,7 @@ export class Screen {
   }
 
   setTitle(text: string): void {
-    const title = style
-      .clean(text)
-      .replace(/\p{Bidi_Control}/gu, "")
-      .replace(/\s+/gu, " ")
-      .trim();
+    const title = style.singleLine(text);
     if ((text && !title) || title === this.title) return;
     this.title = title;
     this.tui.requestRender();

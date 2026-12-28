@@ -24,13 +24,17 @@ Brackets mark optional arguments. In a picker, press **Enter** to confirm or **E
 
 ### While Durandal is working
 
-Model and effort changes apply on the next turn. New prompts and goals wait in the queue. For example, while Durandal investigates a bug, queue a fix:
+Model and effort changes apply on the next turn. During an ordinary turn, new prompts and goals wait in the queue. For example, while Durandal investigates a bug, queue a fix:
 
 ```text
 /goal Fix the retry bug and add a regression test for the final error message.
 ```
 
 Typing `/goal` alone leaves the command in the editor for you to finish.
+
+During a goal, the header shows **Goal active** and a short summary from the selected model. Send a plain message to steer the work, even during review. The reviewer checks the updated work before marking the goal complete. Another `/goal` queues a separate goal.
+
+**Goal complete** stays in the header until the next turn. Each goal keeps its own outline in the transcript, including steering messages, tool calls and review feedback.
 
 **Esc** in the main chat interrupts the current turn **and cancels queued prompts and goals**. Press **↑** to recall and edit them.
 
