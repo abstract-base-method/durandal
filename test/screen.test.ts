@@ -4,6 +4,8 @@ import { stripTerminalSequences, TuiAltScreen, visibleWidth } from "@earendil-wo
 import type { Line } from "../src/chat/line.ts";
 import { formatElapsed } from "../src/ui/elapsed.ts";
 import { Screen } from "../src/ui/screen.ts";
+import { statusRows } from "../src/ui/status.ts";
+import { style } from "../src/ui/style.ts";
 import { VirtualTerminal } from "./virtual-terminal.ts";
 
 class TestScreen extends TuiAltScreen {
@@ -13,6 +15,19 @@ class TestScreen extends TuiAltScreen {
     return this.getScreenLines().map(stripTerminalSequences);
   }
 }
+
+test("the working pulse moves a bold green highlight across four slashes and back", (t: TestContext): void => {
+  t.mock.property(process, "env", { ...process.env, FORCE_COLOR: "1" });
+  using screen = new Screen(new TuiAltScreen(new VirtualTerminal()), "test");
+  t.mock.method(Date, "now", (): number => 1000);
+  const highlight = style.brand(style.bold("╱"));
+  for (const [step, offset] of [0, 1, 2, 3, 2, 1, 0].entries()) {
+    screen.turn = { started: 1000 - step * 120, reviewing: false, pending: [] };
+    const row = statusRows(screen, 80, 4)[0] ?? "";
+    assert.match(stripTerminalSequences(row), /^ ╱╱╱╱ Working/);
+    assert.equal(stripTerminalSequences(row.split(highlight)[0] ?? ""), ` ${"╱".repeat(offset)}`);
+  }
+});
 
 test("workspace shortcuts reflect the active model and give way to drafts, menus and history", (t: TestContext): void => {
   const tui = new TestScreen(new VirtualTerminal());

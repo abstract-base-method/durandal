@@ -19,7 +19,9 @@ export function statusRows(screen: Screen, width: number, limit: number): string
     const step = Math.floor(elapsed / 120) % 6;
     const offset = Math.min(step, 6 - step);
     const pulse =
-      style.rule("╱".repeat(offset)) + style.brand("█") + style.rule("╱".repeat(3 - offset));
+      style.rule("╱".repeat(offset)) +
+      style.brand(style.bold("╱")) +
+      style.rule("╱".repeat(3 - offset));
     const rows: string[] = [];
     const steering = screen.turn.steering;
     if (steering?.length)
