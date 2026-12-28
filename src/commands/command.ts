@@ -22,8 +22,14 @@ export interface CommandContext {
 
 export interface Command {
   readonly name: string;
+  readonly aliases?: readonly string[];
+  readonly argument?: `[${string}]` | `<${string}>`;
+  readonly shortcut?: string;
   readonly description: string;
   readonly duringTurn: boolean;
-  readonly acceptsArgument: boolean;
   execute(context: CommandContext, argument: string): void;
+}
+
+export function commandNames({ name, aliases = [] }: Command): string[] {
+  return [name, ...aliases];
 }

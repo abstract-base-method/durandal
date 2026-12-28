@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Prompt } from "../src/chat/session.ts";
 import {
-  type Command,
   type CommandContext,
-  commands,
+  type CommandEntry,
+  commandEntries,
   dispatchCommand,
   type Setting,
 } from "../src/commands/index.ts";
@@ -51,12 +51,12 @@ function run(text: string, busy: boolean = false): string[] {
 }
 
 test("every registered command has a unique name and dispatches without a terminal", (): void => {
-  const names = commands.map((command: Command): string => command.name);
+  const names = commandEntries.map((entry: CommandEntry): string => entry.name);
   assert.equal(new Set(names).size, names.length);
-  for (const { name, acceptsArgument } of commands) {
-    const argument = acceptsArgument ? "  first\nsecond  " : "";
+  for (const { name, command } of commandEntries) {
+    const argument = command.argument ? "  first\nsecond  " : "";
     assert.deepEqual(run(`/${name}${argument}`), [
-      acceptsArgument ? `${name}:first\nsecond` : name,
+      command.argument ? `${command.name}:first\nsecond` : command.name,
     ]);
   }
   assert.deepEqual(run("/goal  "), ["edit:/goal "]);
@@ -70,4 +70,12 @@ test("dispatch checks exact names, turn availability and arguments before invoki
   ]);
   assert.deepEqual(run("/agents x", true), ["warn:/agents takes no arguments."]);
   assert.deepEqual(run("/agents", true), ["agents"]);
+});
+
+test("/exit follows /quit restrictions and preserves the typed alias", (): void => {
+  assert.deepEqual(run("/exit extra"), ["warn:/exit takes no arguments."]);
+  assert.deepEqual(run("/exit", true), [
+    "edit:/exit",
+    "warn:That command is unavailable during a turn.",
+  ]);
 });

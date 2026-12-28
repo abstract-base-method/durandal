@@ -97,6 +97,8 @@ test("commands filter models, complete prefixes and dispatch the selected action
   assert.equal(events.shift(), "new");
   submit("/cl");
   assert.equal(events.shift(), "clear");
+  submit("/ex");
+  assert.equal(events.shift(), "quit");
   submit("/model");
   assert.match(events.shift() ?? "", /No chat models/);
   catalog.push("one/demo", "two/test", "two/demo", "two/demo-plus");
@@ -108,6 +110,22 @@ test("commands filter models, complete prefixes and dispatch the selected action
   submit("/new");
   submit("/quit");
   assert.deepEqual(events.splice(0), ["model two/demo-plus", "hello", "copilot", "new", "quit"]);
+});
+
+test("/help shows usage while completion inserts only the selected name", (t: TestContext): void => {
+  const { screen, terminal, submit, rendered } = inputWindow(t);
+  submit("/help");
+  const menu = rendered();
+  assert.match(menu, /\/model \[query\].*Ctrl\+M/);
+  assert.match(menu, /\/goal <request>/);
+  assert.match(menu, /\/quit, \/exit +Exit/);
+  screen.composer.editor.setText("/mo");
+  terminal.input("\t");
+  assert.equal(screen.composer.editor.getText(), "/model");
+  screen.composer.editor.setText("/ex");
+  assert.match(rendered(), /\/exit +Alias for \/quit/);
+  terminal.input("\t");
+  assert.equal(screen.composer.editor.getText(), "/exit");
 });
 
 test("settings shortcuts preserve the draft and goal submission requires a request", (t: TestContext): void => {
@@ -284,7 +302,7 @@ test("command arguments and availability are checked before dispatch", (t: TestC
   screen.turn = { started: Date.now(), reviewing: false, pending: [] };
   screen.composer.editor.setText("/");
   assert.match(rendered(), /\/goal/);
-  assert.doesNotMatch(rendered(), /\/new|\/clear|\/quit/);
+  assert.doesNotMatch(rendered(), /\/new|\/clear|\/quit|\/exit/);
   submit("/goal\nfix this\nthen test");
   submit("/permissions\task");
   submit("/quit");

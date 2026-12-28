@@ -1,6 +1,7 @@
 import { wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { setupHint } from "../chat/setup-hint.ts";
 import { formatElapsed } from "./elapsed.ts";
+import { chatHelp } from "./help.ts";
 import type { Screen } from "./screen.ts";
 import { style } from "./style.ts";
 
@@ -11,7 +12,7 @@ export function statusRows(screen: Screen, width: number, limit: number): string
     return [dim("  ↑↓ inspect tools · PgUp/PgDn scroll · Esc return")];
   if (screen.picker) return screen.picker.render(limit, Boolean(screen.turn));
   if (screen.files.active) return screen.files.render(limit);
-  if (screen.commands.selected) return screen.commands.render(limit, false);
+  if (screen.commands.selected) return screen.commands.render(limit);
   if (screen.turn) {
     const elapsed = Math.max(0, Date.now() - screen.turn.started);
     const step = Math.floor(elapsed / 120) % 6;
@@ -40,11 +41,9 @@ export function statusRows(screen: Screen, width: number, limit: number): string
     return rows;
   }
   if (screen.help)
-    return [
-      dim("  Ctrl+M model · Ctrl+T effort · Ctrl+O tools"),
-      dim("  Shift/Option+Enter newline · Ctrl+G edit in $EDITOR"),
-      ...screen.commands.render(Math.max(0, limit - 2), true),
-    ];
+    return chatHelp()
+      .slice(0, limit)
+      .map((row: string): string => dim(`  ${row}`));
   const notice = screen.notice || (!screen.model ? setupHint : "");
   return notice
     ? wrapTextWithAnsi(clean(notice), width).map((s: string): string => `  ${style.warning(s)}`)

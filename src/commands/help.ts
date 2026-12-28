@@ -2,9 +2,8 @@ import type { Command, CommandContext } from "./command.ts";
 
 export const help: Command = {
   name: "help",
-  description: "Show shortcuts",
+  description: "Show commands and shortcuts",
   duringTurn: false,
-  acceptsArgument: false,
   execute(context: CommandContext): void {
     context.showHelp();
   },

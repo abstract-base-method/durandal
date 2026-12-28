@@ -2,9 +2,10 @@ import type { Command, CommandContext } from "./command.ts";
 
 export const model: Command = {
   name: "model",
-  description: "Switch model · Ctrl+M",
+  argument: "[query]",
+  shortcut: "Ctrl+M",
+  description: "Switch model for the next turn",
   duringTurn: true,
-  acceptsArgument: true,
   execute(context: CommandContext, argument: string): void {
     context.settings("model", argument);
   },

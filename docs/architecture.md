@@ -35,6 +35,12 @@ The harness executes tool calls sequentially within each conversation. To run in
 
 Agents share [session grants](hooks.md#session-grants) and a [file writer](../src/tools/core/file-writer.ts). The writer queues `write_file` and `write_content` operations. For a range edit, it reads, transforms, and writes the file before starting the next edit. An earlier edit can still shift line numbers. Assign separate files to agents when possible.
 
+## Add commands and flags
+
+Define a slash command in `src/commands/` and add it to the [command registry](../src/commands/index.ts). The command owns its description, aliases, argument label, and shortcut. Use `[query]` for an optional argument or `<request>` for a required one. Omitting the label makes dispatch reject arguments. Completion, `/help`, and `--help` read the same definitions.
+
+Declare a CLI flag in the [flag registry](../src/cli/flags.ts). Both `parseArgs` and `--help` read that registry. Apply configuration overrides and fallback values in [parseOptions](../src/cli/parse-options.ts) so an omitted flag leaves configured values intact.
+
 ## Extend the runtime
 
 The harness composes `@durandal/tools` and `@durandal/hooks`. Neither workspace imports the other. The [tool registry](../src/tools/index.ts) supplies services to each tool. The [hook registry](../src/hooks/defaults.ts) attaches handlers to generation and tool tasks.
