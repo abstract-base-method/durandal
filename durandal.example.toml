@@ -53,7 +53,9 @@
 ##   "ask"              Ask before running this tool.
 ##   "allow-from-base"  Allow paths within the launch directory and ask otherwise.
 ##   "deny"             Block this tool.
-##   "allow"            Allow this tool without asking.
+##   "allow-all"        Allow this tool without asking.
+##   "allow"            Alias for "allow-all".
+##   "intelligent"      Ask only when the decision model flags risk or uncertainty.
 # [tools]
 # read_file = "allow-from-base"
 # write_file = "ask"
@@ -67,6 +69,7 @@
 # list_containers = "ask"
 # launch_container = "ask"
 # exec_container = "ask"
+# copy_to_container = "ask"
 # extract_container_files = "ask"
 # stop_container = "ask"
 

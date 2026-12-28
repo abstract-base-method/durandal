@@ -88,17 +88,20 @@ To run two reviews concurrently, call `launch` twice, then call `wait` with each
 
 Durandal checks for Docker, then Podman, at startup. If neither runtime is available, the model cannot call container tools. If policy disables all container tools at startup, Durandal skips discovery. Both `/new` and `/clear` reuse the tools discovered at launch. Restart Durandal with container access enabled to run discovery again.
 
-| Tool                      | Required arguments            | Behavior                                                                                                                         |
-| ------------------------- | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `list_containers`         | None                          | List running containers. Set `all` to `true` to include stopped containers.                                                      |
-| `launch_container`        | `image`                       | Start a detached container and return its ID. Optionally set `name`, `command`, `workdir`, `mounts`, `ports`, or `removeOnExit`. |
-| `exec_container`          | `container`, `command`        | Start a new process and return combined output and exit status. Optionally set `workdir` and `timeoutSeconds`.                   |
-| `extract_container_files` | `container`, `source`, `path` | Copy an absolute container path to the host. The destination parent must exist. Existing files may be overwritten.               |
-| `stop_container`          | `container`                   | Stop a container by name or ID. Containers with `removeOnExit` are deleted when they stop.                                       |
+| Tool                      | Required arguments            | Behavior                                                                                                               |
+| ------------------------- | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `list_containers`         | None                          | List running containers. Set `all` to `true` to include stopped containers.                                            |
+| `launch_container`        | `image`                       | Start a detached container and return its ID. Optionally set `name`, `command`, `workdir`, `ports`, or `removeOnExit`. |
+| `exec_container`          | `container`, `command`        | Start a new process and return combined output and exit status. Optionally set `workdir` and `timeoutSeconds`.         |
+| `copy_to_container`       | `container`, `path`, `target` | Copy one host file to an absolute path in the container.                                                               |
+| `extract_container_files` | `container`, `source`, `path` | Copy one file from an absolute container path to a host file. The host destination parent must exist.                  |
+| `stop_container`          | `container`                   | Stop a container by name or ID. Containers with `removeOnExit` are deleted when they stop.                             |
 
 Pass `command` as a string for `/bin/sh -c` or an array for an executable and literal arguments. Use an absolute `workdir` inside the container. A timeout stops the client's wait. The process may continue running.
 
-Bind mounts use a host `source` and an absolute container `target`. Mounts are read-only unless you set `readOnly` to `false`. Published ports bind to `127.0.0.1`. Extract any files you need before stopping a container with `removeOnExit` enabled.
+Durandal does not mount host volumes. Use `copy_to_container` and `extract_container_files` with running or stopped containers. Copies follow the active permission policy, ask by default, and can overwrite files. The host `path` must name a single file, not a directory or link. Durandal rejects Git-ignored host paths and Git metadata in both directions, including when the destination does not exist yet. It does not inspect ignore rules inside the container.
+
+Published ports bind to `127.0.0.1`. Extract any files you need before stopping a container with `removeOnExit` enabled.
 
 ## Register a tool
 

@@ -10,7 +10,7 @@ export class SessionGrants {
   decide(name: string, target: Target, rule: Rule): "allow" | "deny" | "ask" {
     const grant = this.grants.get(name);
     if (rule === "deny" || grant?.scope === "deny") return "deny";
-    if (rule === "allow" || grant?.scope === "allow") return "allow";
+    if (rule === "allow" || rule === "allow-all" || grant?.scope === "allow") return "allow";
     if (target.kind === "none") return "ask";
     if (target.kind === "local" && rule === "allow-from-base") return "allow";
     if (grant?.scope !== "paths") return "ask";

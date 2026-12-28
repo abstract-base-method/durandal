@@ -336,6 +336,19 @@ test("allow-from-base parses in configuration, CLI and per-tool rules", (t: Test
   });
 });
 
+test("allow-all and intelligent are available per tool in config and on the CLI", (t: TestContext): void => {
+  const { options, local } = fixture(t);
+  local('[tools]\ncopy_to_container = "allow-all"\nextract_container_files = "intelligent"');
+  const { permissions } = options();
+  assert.equal(permissions.mode, "by-tool");
+  assert.equal(permissions.rules.get("copy_to_container"), "allow-all");
+  assert.equal(permissions.rules.get("extract_container_files"), "intelligent");
+  const cli = options({}, ["--tool", "write_file=intelligent", "--tool", "read_file=allow-all"]);
+  assert.equal(cli.permissions.mode, "by-tool");
+  assert.equal(cli.permissions.rules.get("write_file"), "intelligent");
+  assert.equal(cli.permissions.rules.get("read_file"), "allow-all");
+});
+
 test("intelligent is a launch mode in configuration and CLI", (t: TestContext): void => {
   const { options, local } = fixture(t);
   assert.deepEqual(options({}, ["--permissions", "intelligent"]).permissions, {

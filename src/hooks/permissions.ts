@@ -32,6 +32,13 @@ export class Permissions implements Approvals {
     return this.policy.mode;
   }
 
+  get usesDecisionModel(): boolean {
+    return (
+      this.policy.mode === "intelligent" ||
+      (this.policy.mode === "by-tool" && [...this.policy.rules.values()].includes("intelligent"))
+    );
+  }
+
   get modes(): readonly Policy["mode"][] {
     return this.initial.mode === "by-tool" ? permissionModes : blanketModes;
   }
@@ -73,23 +80,16 @@ export class Permissions implements Approvals {
       pathsChanged,
       arguments: target.kind === "none" ? args : { ...args, path: target.path },
     };
-    const paths = target.kind === "none" ? [] : [target.path];
-    // Show the actual host directories at approval time. A launch is still
-    // a tool-level operation, even if every mount is under the project root.
-    const { mounts } = args;
-    if (name === "launch_container" && Array.isArray(mounts)) {
-      for (const mount of mounts) {
-        if (!mount || typeof mount !== "object" || Array.isArray(mount)) return blocked;
-        const { source } = mount;
-        if (typeof source !== "string") return blocked;
-        const absolute = await canonicalPath(resolve(this.base, source));
-        Object.assign(mount, { source: absolute });
-        paths.push(absolute);
-      }
-    }
+    // Do not let an alias discard an ignored component of the requested host path.
+    if (
+      (name === "copy_to_container" || name === "extract_container_files") &&
+      (typeof path !== "string" ||
+        target.kind === "none" ||
+        resolve(this.base, path) !== target.path)
+    )
+      return blocked;
     async function pathsChanged(): Promise<boolean> {
-      for (const path of paths) if ((await canonicalPath(path)) !== path) return true;
-      return false;
+      return target.kind !== "none" && (await canonicalPath(target.path)) !== target.path;
     }
 
     // Overlapping agents share grants. Re-evaluate the policy after every prompt.
@@ -108,7 +108,7 @@ export class Permissions implements Approvals {
     this.pending.set(name, pending.promise);
     try {
       const policy = this.policy;
-      if (policy.mode === "intelligent" && this.review) {
+      if (policyRule(policy, name) === "intelligent" && this.review) {
         const lowRisk = await this.review(
           { ...call, arguments: structuredClone(allowed.arguments) },
           api,

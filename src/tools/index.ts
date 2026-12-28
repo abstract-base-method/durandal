@@ -1,5 +1,6 @@
 import type { ToolRegistration } from "@earendil-works/pi-durable";
 import type { Schema } from "@earendil-works/pi-schema";
+import { copyToContainer } from "./copy-to-container/index.ts";
 import { ContainerRuntime } from "./core/container/index.ts";
 import {
   createFileReader,
@@ -71,6 +72,7 @@ const containerTools = [
   optionalTool(listContainers),
   optionalTool(launchContainer),
   optionalTool(execContainer),
+  optionalTool(copyToContainer),
   optionalTool(extractContainerFiles),
   optionalTool(stopContainer),
 ];

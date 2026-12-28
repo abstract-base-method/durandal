@@ -1,25 +1,36 @@
-import { resolve } from "node:path";
 import { obj, type Static } from "@earendil-works/pi-schema";
+import { type ContainerRuntime, container, containerPath } from "../core/container/index.ts";
+import { transferFile } from "../core/container/transfer.ts";
 import {
-  type ContainerCommand,
-  container,
-  containerPath,
-  containerTool,
-} from "../core/container/index.ts";
-import { parameters } from "../core/index.ts";
+  parameters,
+  type ToolContext,
+  type ToolExecutionApi,
+  type ToolModule,
+} from "../core/index.ts";
 
 const schema = obj({
   container,
-  source: containerPath("Absolute file or directory path inside the container."),
+  source: containerPath("Absolute file path inside the container."),
   path: parameters.path,
 });
 
-export const extractContainerFiles = containerTool({
+export const extractContainerFiles: ToolModule<typeof schema, ContainerRuntime> = {
   name: "extract_container_files",
   description:
-    "Copy a file or directory from a running or stopped container to host path using the runtime's cp. The destination parent must exist. Existing files may be overwritten.",
+    "Copy one regular file from a running or stopped container to a host file. Git-ignored host paths, directories and links are unavailable. The parent must exist. Existing files may be overwritten.",
   parameters: schema,
-  build({ container, source, path }: Static<typeof schema>): ContainerCommand {
-    return { action: "cp", args: [`${container}:${source}`, resolve(path)] };
+  execute(
+    { container, source, path }: Static<typeof schema>,
+    runtime: ContainerRuntime,
+    context: ToolContext,
+    api: ToolExecutionApi,
+  ): Promise<string> {
+    return transferFile(
+      path,
+      "download",
+      context.abortSignal,
+      (file: string): Promise<string> =>
+        runtime.run({ action: "cp", args: [`${container}:${source}`, file] }, context, api),
+    );
   },
-});
+};
