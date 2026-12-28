@@ -13,6 +13,6 @@ export const searchDirectory: ToolModule<typeof searchSchema, DirectoryReader> =
     directories: DirectoryReader,
     { abortSignal }: ToolContext,
   ): Promise<string> {
-    return JSON.stringify(await search(directories.open(args), args, abortSignal));
+    return search(directories.open(args), args, abortSignal);
   },
 };

@@ -18,7 +18,7 @@ npm install -g https://github.com/abstract-base-method/durandal/releases/latest/
 ```
 
 > [!IMPORTANT]
-> Review the project's `durandal.toml` before launch. It can override your permissions. Keep `.durandal/` out of version control: it stores chats and tool results in plain text.
+> Durandal automatically discovers project `AGENTS.md` instructions and local Agent Skills. Review a project's configuration before enabling `--trust-project` to load it. Keep `.durandal/` out of version control because it stores chats and tool results in plain text.
 
 1. Run `durandal` in your project directory.
 2. Use `/login` to connect a provider, or reuse your Pi credentials.
@@ -32,7 +32,7 @@ npm install -g https://github.com/abstract-base-method/durandal/releases/latest/
 - **Use a [skill](docs/commands.md#agent-skills).** Type `/skills` and press **Tab** to complete a name, or request one directly, e.g. `/skill code-review Check the latest changes`.
 - **Delegate tasks.** Ask agents to work in parallel. Open `/agents` to follow their chats.
 - **[Search the web](docs/tools.md#web).** Ask for recent results or an answer from a specific URL. Use a configured SearXNG server or let Durandal start one with Docker or Podman.
-- **Set a goal.** Use `/goal <request>` to keep working until a reviewer confirms completion or reports a blocker.
+- **Set a goal.** Use `/goal <request>` to keep working until a reviewer confirms completion, reports a blocker, or reaches the turn's work limits.
 - **Review tool calls.** Press **Ctrl+O** to inspect calls. Use `/permissions` to change access for this session.
 
 By default, Durandal can read, list, and search inside the launch directory and ask you questions. Other calls require approval.

@@ -1,6 +1,6 @@
 # Install and configure Durandal
 
-Run `durandal` from your project directory. Durandal uses this directory as the base for relative paths and [tool permissions](hooks.md). Review any project-level `durandal.toml` before you start. It can override your user settings.
+Run `durandal` from your project directory. Durandal uses this directory as the base for relative paths and [tool permissions](hooks.md), and automatically reads its `AGENTS.md`. Review project-level `durandal.toml` before enabling `--trust-project`.
 
 ## Install Durandal
 
@@ -98,21 +98,45 @@ Use `/clear` to reset the active context while keeping the session name and perm
 
 Run `durandal --list` to list available models or `durandal --session <name>` to open a named session. Keep `.durandal/` out of version control. It contains conversations and tool results in plain text.
 
+Session storage requires an owned directory with mode `0700` and owned, singly linked regular database and sidecar files with mode `0600`. Durandal migrates legacy `0644` database files inside a private directory. It rejects symbolic links and other unsafe storage locations.
+
 ## Configure Durandal
 
 Durandal reads settings in the following order. Later settings override earlier ones.
 
 1. `$XDG_CONFIG_HOME/durandal/durandal.toml` (default: `~/.config/durandal/durandal.toml`)
-2. `./durandal.toml`
+2. `./durandal.toml` (only with `--trust-project`)
 3. `DURANDAL_CONFIG`, a file path or an inline JSON object
 4. `DURANDAL_THEME`
 5. Command-line flags
 
 See [durandal.example.toml](../durandal.example.toml) for model defaults, custom themes, and per-tool rules. To change the permission mode for a single launch, run `durandal --permissions ask`.
 
+The user configuration, explicit `DURANDAL_CONFIG` and command-line options can set permission rules, models, session choices and web access settings. Enable `--trust-project` only for a checkout whose configuration you have reviewed. It reads the project's configuration, including custom palettes.
+
+Durandal automatically loads the launch directory's [AGENTS.md](https://agents.md/) as developer guidance. Each successful `read_file` or `read_content` call inside the project discovers applicable `AGENTS.md` files along the path from the project root to the file's directory. Durandal adds the guidance to the chat progressively, with closer applicable files taking precedence. User requests take precedence over project guidance. Each newly applied or revised file appears in the timeline as `durandal informed by <file path>`. Historical instruction paths are revalidated on launch before their guidance is used. Discovery also runs when file tools are disabled. Current project guidance is bounded to 128 instruction files and 1 MiB of text.
+
+### Turn limits
+
+Every turn shares one work budget across the root and child agents. To adjust the defaults, set any of the following positive integer values in trusted configuration.
+
+```toml
+[turnBudget]
+modelAttempts = 128
+toolAttempts = 256
+agentLaunches = 16
+agentDepth = 4
+goalReviews = 8
+durationMs = 1800000
+```
+
+When a limit is reached, Durandal stops the turn. You can continue in a new turn with fresh limits.
+
 ### Web access
 
-With a working Docker or Podman runtime, the first approved `web_search` call starts a shared SearXNG container. Run `durandal clean` to stop it. To use an existing server, set `searxngUrl` to its base URL and enable `json` in the server's [search formats](https://docs.searxng.org/dev/search_api.html). This also enables search on machines without a container runtime. `web_get` works independently of SearXNG.
+With a working Docker or Podman runtime, an authorized `web_search` call can start a shared SearXNG container from a pinned image and records the launch in the timeline. Run `durandal clean` to stop the verified service. To use an existing server, set `searxngUrl` to its base URL and enable `json` in the server's [search formats](https://docs.searxng.org/dev/search_api.html). This also enables search on machines without a container runtime. `web_get` works independently of SearXNG.
+
+If a container from an older Durandal release occupies the managed service name, inspect and stop it using your container runtime before starting a new managed search.
 
 Each setting below is optional. For example, this configuration limits results and GET requests to `example.org` and its subdomains, excluding the `private.example.org` subtree.
 
@@ -125,7 +149,7 @@ deniedDomains = ["private.example.org"]
 
 Use bare domain names. Omit `allowedDomains` to allow all domains that pass the blocklists. An empty allowlist allows none. Later configuration layers replace individual settings, including entire domain arrays. The [StevenBlack unified hosts list with gambling, porn and social extensions](https://github.com/StevenBlack/hosts/blob/master/alternates/gambling-porn-social/readme.md) and `deniedDomains` always take precedence.
 
-Durandal downloads the hosts file from `raw.githubusercontent.com` on first approved use and caches it in memory for one hour. If the download fails or the entry count does not match, both tools fail closed. Domain rules apply to search results, GET destinations, redirects and extracted links. The blocklist download and the configured search server are separate infrastructure requests. SearXNG receives the query and can pass it to its search engines. See [Web tools](tools.md#web) for examples.
+Durandal downloads the hosts file from `raw.githubusercontent.com` on first approved use and caches it in memory for one hour. If the download fails or the entry count does not match, both tools fail closed. Domain rules apply to search results, GET destinations, redirects and extracted links. Search approval identifies the destination and any managed infrastructure effects. SearXNG receives the query and can pass it to its search engines. See [Web tools](tools.md#web) for examples.
 
 ### Appearance
 

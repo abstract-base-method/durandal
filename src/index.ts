@@ -8,6 +8,7 @@ import { help } from "./cli/help.ts";
 import { openSession } from "./cli/open-session.ts";
 import { parseOptions } from "./cli/parse-options.ts";
 import { runTerminal } from "./ui/terminal.ts";
+import { escapeTerminalText } from "./ui/terminal-text.ts";
 
 async function main(): Promise<void> {
   if (isCleanCommand()) {
@@ -25,7 +26,7 @@ async function main(): Promise<void> {
     if (values.list) {
       const catalog = await ModelCatalog.load(models);
       if (catalog.empty) console.error(setupHint);
-      for (const name of catalog.names) console.log(name);
+      for (const name of catalog.names) console.log(escapeTerminalText(name));
       return;
     }
     if (!process.stdin.isTTY || !process.stdout.isTTY)
@@ -43,6 +44,6 @@ async function main(): Promise<void> {
   }
 }
 main().catch((error: unknown): void => {
-  console.error(error instanceof Error ? error.message : error);
+  console.error(escapeTerminalText(error instanceof Error ? error.message : String(error)));
   process.exitCode = 1;
 });

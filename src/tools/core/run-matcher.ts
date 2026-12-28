@@ -16,7 +16,7 @@ export function runMatcher(
       const child = execFile(
         command,
         args,
-        { cwd, signal, maxBuffer: 16 * 1024 * 1024 },
+        { cwd, signal, maxBuffer: 8 * 1024 * 1024, timeout: 30_000 },
         (error: ExecFileException | null, stdout: string, stderr: string): void => {
           if (!error || error.code === 1) resolve({ ok: true, stdout });
           else resolve({ ok: false, error, stderr });

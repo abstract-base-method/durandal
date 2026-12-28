@@ -1,6 +1,7 @@
 import { lstat } from "node:fs/promises";
 import { Ignore } from "./ignore.ts";
-import { textFile } from "./text-file.ts";
+import { type TextIdentity, textFile } from "./text-file.ts";
+import { MAX_FILE_BYTES } from "./text-file-read.ts";
 
 type Content = string | ((current: string) => string);
 export type FileDiff = (before: string, after: string) => string | undefined;
@@ -23,7 +24,7 @@ async function snapshot(
       throw error;
     });
     if (!existing) return "";
-    if (existing.size > 1024 * 1024) return undefined;
+    if (existing.size > MAX_FILE_BYTES) return undefined;
     return await textFile.read(path, signal);
   } catch {
     return undefined;
@@ -44,15 +45,18 @@ export class SequentialFileWriter implements FileWriter {
     const result = this.tail.then(async (): Promise<string | undefined> => {
       signal?.throwIfAborted();
       let current: string | undefined;
+      let expected: TextIdentity | undefined;
       let next: string;
       if (typeof content === "string") next = content;
       else {
-        current = await textFile.read(path, signal);
+        const snapshot = await textFile.snapshot(path, signal);
+        current = snapshot.text;
+        expected = snapshot.identity;
         next = content(current);
       }
       const before = this.diff ? await snapshot(path, current, signal) : undefined;
       signal?.throwIfAborted();
-      await textFile.write(path, next);
+      await textFile.write(path, next, expected, signal);
       try {
         return before === undefined ? undefined : this.diff?.(before, next);
       } catch {

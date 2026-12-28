@@ -68,7 +68,8 @@ test("hooks edit the outgoing prompt, streamed answer, tool arguments and result
         const { word } = call.arguments;
         return { arguments: { word: `before ${word}` } };
       },
-      postTool(_call: ToolHookCall, result: ToolExecutionResult): ToolExecutionResult {
+      postTool(call: ToolHookCall, result: ToolExecutionResult): ToolExecutionResult {
+        assert.deepEqual(call.arguments, { word: "before modified" });
         return { ...result, output: [fauxText(`after ${contentText(result.output ?? [])}`)] };
       },
     },

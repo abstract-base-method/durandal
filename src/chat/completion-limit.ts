@@ -25,7 +25,11 @@ class QueuedStream extends AssistantMessageEventStream {
 }
 
 // Only provider work holds a slot. A parent waiting for children or user input holds none.
-export function limitCompletions(models: Models, limit: number = 10): Models {
+export function limitCompletions(
+  models: Models,
+  limit: number = 10,
+  captureAdmission?: (signal: AbortSignal | undefined) => () => void,
+): Models {
   if (!Number.isSafeInteger(limit) || limit < 1)
     throw new Error("maxConcurrentCompletions must be a positive integer.");
   let available = limit;
@@ -62,9 +66,11 @@ export function limitCompletions(models: Models, limit: number = 10): Models {
     args: Parameters<Models["streamSimple"]>,
   ): Promise<AssistantMessageEventStream> {
     const signal = args[2]?.signal;
+    const admit = captureAdmission?.(signal);
     await acquire(signal);
     try {
       signal?.throwIfAborted();
+      admit?.();
       const stream = models.streamSimple(...args);
       void stream.result().then(release, release);
       return stream;
@@ -78,9 +84,11 @@ export function limitCompletions(models: Models, limit: number = 10): Models {
     ...args: Parameters<Models["streamSimple"]>
   ): AssistantMessageEventStream => new QueuedStream(start(args));
   async function limited<T>(signal: AbortSignal | undefined, run: () => Promise<T>): Promise<T> {
+    const admit = captureAdmission?.(signal);
     await acquire(signal);
     try {
       signal?.throwIfAborted();
+      admit?.();
       return await run();
     } finally {
       release();
@@ -92,5 +100,9 @@ export function limitCompletions(models: Models, limit: number = 10): Models {
     limited(args[2]?.signal, (): Promise<AssistantMessage> => models.completeSimple(...args));
   wrapped.classify = (...args: Parameters<Models["classify"]>): Promise<ClassifierResult> =>
     limited(args[2]?.signal, (): Promise<ClassifierResult> => models.classify(...args));
+  wrapped.fetchDeferred = (
+    ...args: Parameters<Models["fetchDeferred"]>
+  ): Promise<AssistantMessage> =>
+    limited(args[2]?.signal, (): Promise<AssistantMessage> => models.fetchDeferred(...args));
   return wrapped;
 }

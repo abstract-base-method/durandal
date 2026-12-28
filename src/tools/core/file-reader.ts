@@ -1,27 +1,28 @@
 import type { ConversationId } from "@earendil-works/pi-durable";
+import type { Static } from "@earendil-works/pi-schema";
 import { Ignore } from "./ignore.ts";
+import type { rangeSchema } from "./parameters.ts";
 import { textFile } from "./text-file.ts";
 
-export type OnRead = (path: string, id: ConversationId) => Promise<void>;
-type Select = (text: string) => string;
+export type OnRead = (path: string, id: ConversationId, signal?: AbortSignal) => Promise<void>;
+type ReadRequest =
+  { kind: "whole"; path: string } | ({ kind: "range" } & Static<typeof rangeSchema>);
 
 export interface FileReader {
-  read(path: string, id: ConversationId, signal?: AbortSignal, select?: Select): Promise<string>;
+  read(request: ReadRequest, id: ConversationId, signal?: AbortSignal): Promise<string>;
 }
 
 export function createFileReader(onRead?: OnRead): FileReader {
   return {
-    async read(
-      path: string,
-      id: ConversationId,
-      signal?: AbortSignal,
-      select?: Select,
-    ): Promise<string> {
+    async read(request: ReadRequest, id: ConversationId, signal?: AbortSignal): Promise<string> {
+      const { path } = request;
       await Ignore.check(path, false, signal);
-      const text = await textFile.read(path, signal);
-      const result = select ? select(text) : text;
-      // A failed selection must not load instructions for this directory.
-      await onRead?.(path, id);
+      const result =
+        request.kind === "range"
+          ? await textFile.readRange(path, request.startLine, request.endLine, signal)
+          : await textFile.read(path, signal);
+      signal?.throwIfAborted();
+      await onRead?.(path, id, signal);
       return result;
     },
   };

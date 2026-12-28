@@ -53,6 +53,10 @@ Use an absolute `path` or a path relative to the directory where you started Dur
 
 By default, `list_directory` and `search_directory` inspect direct children. Set `recursive` to `true` to traverse the tree, or set `maxDepth` to limit traversal. Direct children have depth `1`. Search uses ripgrep when available and falls back to JavaScript regular expressions.
 
+File reads and writes are capped at 1 MiB, and range reads may scan up to 16 MiB. Directory traversal permits up to 4,096 children per directory, 20,000 entries, 32 levels, and 30 seconds. Searches permit up to 1,000 matches and 16 MiB of scanned file data. Directory and search results must fit within 4 MiB of serialized output. The JavaScript fallback runs regex matching in a worker with a 100 ms match timeout. Operations exceeding a limit report an error.
+
+File writes stage changes privately and install them atomically, preserving ordinary file modes and ownership. Regular file reads and writes require a single hard link, and they validate the parent directory and file identity before accessing the contents. Built-in file tools reserve `.durandal` paths for live session storage. Portable pathname operations still have a narrow race window if another process can replace directories or filenames concurrently.
+
 Line numbers start at `1`. Both endpoints are inclusive. Reversed or out-of-bounds ranges fail. For example, the following `read_content` arguments select three lines:
 
 ```json
@@ -77,7 +81,7 @@ Both tools ask for [permission](hooks.md#configure-tool-access) by default and s
 
 Set `freshness` to `hour`, `day`, `week`, `month` (30 days) or `year` (365 days). Durandal checks publication dates locally and excludes missing, invalid and future dates when you request a cutoff. It treats dates without a time zone as UTC. If no results qualify, it also checks SearXNG's news category with the same cutoff. Omit `freshness` to include undated results.
 
-Durandal prefers the configured SearXNG server. Otherwise, search is available when startup detects Docker or Podman. The first approved search can pull `docker.io/searxng/searxng:latest` and start `durandal-searxng` with a dynamically assigned port on `127.0.0.1`. Other sessions and projects on the same runtime reuse it until you run `durandal clean`. The container has no host directory mounts.
+Durandal prefers the configured SearXNG server. Otherwise, search is available when startup detects Docker or Podman. Authorization for `web_search` includes starting the managed search service, and Durandal records each launch in the timeline. The service uses a [pinned SearXNG image](https://github.com/searxng/searxng/pkgs/container/searxng/1848170228?tag=2026.12.26-34c191342) and a dynamically assigned port on `127.0.0.1`. Durandal checks the container's identity and configuration before reusing it or stopping it with `durandal clean`. The service has no host directory mounts.
 
 ### Read or query a page
 

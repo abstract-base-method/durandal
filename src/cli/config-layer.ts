@@ -12,6 +12,7 @@ import {
   type ValidationError,
 } from "@earendil-works/pi-schema";
 import { sessionNamePattern } from "../chat/session-store.ts";
+import type { TurnBudgetLimits } from "../chat/turn-budget.ts";
 import type { Palette } from "../ui/theme/palette.ts";
 import { themes } from "../ui/theme/themes.ts";
 import { permissionModeSchema, toolNames, toolRuleSchema } from "./parse-policy.ts";
@@ -34,6 +35,15 @@ const customTheme = obj({
   base: opt(oneOf([...themes.keys()].filter((name: string): boolean => name !== "system"))),
   ...colors,
 });
+const budgetLimit = opt(int({ minimum: 1, maximum: 2_147_483_647 }));
+const turnBudget = obj({
+  modelAttempts: budgetLimit,
+  toolAttempts: budgetLimit,
+  agentLaunches: budgetLimit,
+  agentDepth: budgetLimit,
+  goalReviews: budgetLimit,
+  durationMs: budgetLimit,
+} satisfies Record<keyof TurnBudgetLimits, typeof budgetLimit>);
 
 const schema = obj({
   decisionModel: opt(str({ pattern: "^\\S+$" })),
@@ -44,6 +54,7 @@ const schema = obj({
   launchLogo: opt(bool()),
   notifications: opt(bool()),
   maxConcurrentCompletions: opt(int({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER })),
+  turnBudget: opt(turnBudget),
   permissions: opt(permissionModeSchema),
   tools: opt(map(toolRuleSchema)),
   web: opt(webSchema),
@@ -62,6 +73,7 @@ export function overlay(base: Config, value: unknown): Config {
   const { tools, themes: custom, ...settings } = result.value;
   const { tools: inherited, ...previous } = base;
   const merged = { ...previous, ...settings, themes: new Map(base.themes) };
+  if (settings.turnBudget) merged.turnBudget = { ...base.turnBudget, ...settings.turnBudget };
   if (settings.web) {
     validateWebConfig(settings.web);
     merged.web = { ...base.web, ...settings.web };

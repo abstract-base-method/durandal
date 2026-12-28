@@ -8,6 +8,7 @@ type Engine = (typeof engines)[number];
 export type ContainerCommand =
   | { action: "ps"; options: string[] }
   | { action: "port"; args: [container: string, port: string] }
+  | { action: "inspect"; options: string[]; args: [container: string] }
   | { action: "run"; options: string[]; args: [image: string, ...string[]] }
   | {
       action: "exec";
@@ -84,6 +85,10 @@ export class ContainerRuntime {
       }
       yield new ContainerRuntime(engine);
     }
+  }
+
+  get identity(): string {
+    return this.engine;
   }
 
   // Machine-readable runtime output is separate from image pull progress and warnings.

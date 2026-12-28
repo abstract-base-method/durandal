@@ -1,5 +1,5 @@
 ## Copy to ~/.config/durandal/durandal.toml or ./durandal.toml.
-## Project settings override user settings. All settings are optional.
+## Project settings require --trust-project. All settings are optional.
 ## Uncomment only the settings you want to change, including their table headers.
 
 ## New chats reuse your last model choice for this project if it's available.
@@ -40,12 +40,22 @@
 
 ## Tool permission modes
 ##   "ask"              Ask before running a tool.
-##   "intelligent"      Approve low-risk calls and ask otherwise. Requires a decision model.
+##   "intelligent"      Review eligible low-risk calls and ask before sensitive operations.
 ##   "allow-from-base"  Allow paths within the launch directory and ask otherwise.
 ##   "deny-all"         Block all tools.
 ##   "allow-all"        Allow all tools without asking.
 ##   "by-tool"          Use the rules in [tools] (default mode).
 # permissions = "by-tool"
+
+## Shared limits for each turn, including child agents and goal reviews.
+## Values are positive integers. durationMs is measured in milliseconds.
+# [turnBudget]
+# modelAttempts = 128
+# toolAttempts = 256
+# agentLaunches = 16
+# agentDepth = 4
+# goalReviews = 8
+# durationMs = 1800000
 
 ## To override the defaults below, uncomment [tools] and the rules you want to change.
 ## Setting permissions = "by-tool" explicitly makes unlisted tools default to "ask".
@@ -55,7 +65,7 @@
 ##   "deny"             Block this tool.
 ##   "allow-all"        Allow this tool without asking.
 ##   "allow"            Alias for "allow-all".
-##   "intelligent"      Ask only when the decision model flags risk or uncertainty.
+##   "intelligent"      Review eligible calls. Sensitive operations require approval.
 # [tools]
 # read_file = "allow-from-base"
 # write_file = "ask"
@@ -75,7 +85,7 @@
 # extract_container_files = "ask"
 # stop_container = "ask"
 
-## Omit searxngUrl to start a shared Docker or Podman container on first search.
+## Omit searxngUrl to use a pinned, shared Docker or Podman container when search is authorized.
 ## A configured SearXNG server must support JSON. Run durandal clean to stop
 ## Durandal's local container. The server you configure is never stopped.
 ## Both web tools match domains and their subdomains. Omit allowedDomains for

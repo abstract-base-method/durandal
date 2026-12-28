@@ -1,4 +1,5 @@
 import type { Static } from "@earendil-works/pi-schema";
+import { DirectoryResults } from "../core/directory-results.ts";
 import {
   type DirectoryReader,
   directorySchema,
@@ -17,9 +18,9 @@ export const listDirectory: ToolModule<typeof directorySchema, DirectoryReader> 
     { abortSignal }: ToolContext,
   ): Promise<string> {
     const directory = directories.open(args);
-    const rows = [];
+    const rows = new DirectoryResults();
     for await (const path of directory.entries(abortSignal))
-      rows.push(await directory.describe(path));
-    return JSON.stringify(rows);
+      rows.append(await directory.describe(path));
+    return rows.json();
   },
 };

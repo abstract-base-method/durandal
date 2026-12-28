@@ -12,8 +12,10 @@ import type {
 import { agentId } from "./agent-id.ts";
 import { deliver, type Member } from "./agent-messages.ts";
 import { agentTask } from "./agent-task.ts";
-import { instruct, instructions } from "./instructions.ts";
+import { instructions, recordInstructions } from "./instructions.ts";
+import { createSyntheticInput } from "./synthetic-input.ts";
 import type { Timeline } from "./timeline.ts";
+import type { TurnBudget } from "./turn-budget.ts";
 
 type Launch = Extract<AgentRequest, { action: "spawn" | "launch" }>;
 
@@ -34,10 +36,12 @@ export class Agents {
   private readonly active = new Map<string, Member>();
   private readonly harness: Harness;
   private readonly timeline: Timeline;
+  private readonly budget: TurnBudget;
 
-  constructor(harness: Harness, root: Conversation, timeline: Timeline) {
+  constructor(harness: Harness, root: Conversation, timeline: Timeline, budget: TurnBudget) {
     this.timeline = timeline;
     this.harness = harness;
+    this.budget = budget;
     this.active.set("root", { conversation: root });
   }
 
@@ -93,6 +97,8 @@ export class Agents {
   ): Promise<string> {
     if (!request.task.trim()) throw new Error("Specify a task.");
     const from = agentId(api.conversationId);
+    this.budget.checkDepth(this.depth(from) + 1);
+    this.budget.admit("agentLaunches");
     const owner =
       request.action === "launch"
         ? await api.createTask(
@@ -113,12 +119,11 @@ export class Agents {
         },
         ctx,
       );
-      await instruct(child, child.id, this.timeline.launch, "launch");
+      await recordInstructions(child, [this.timeline.launch], "launch", ctx);
       const id = agentId(child.id);
       const input = await child.submit(
         {
-          type: "input",
-          content: request.task,
+          ...createSyntheticInput(request.task, from, "launch"),
           ...(owner && { notify: { taskId: owner, key: "answer" } }),
         },
         ctx,
@@ -156,5 +161,15 @@ export class Agents {
     } finally {
       this.active.delete(id);
     }
+  }
+
+  private depth(id: string): number {
+    let depth = 0;
+    let current = this.active.get(id);
+    while (current?.parent) {
+      depth += 1;
+      current = this.active.get(current.parent);
+    }
+    return depth;
   }
 }

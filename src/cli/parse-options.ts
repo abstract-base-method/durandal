@@ -2,6 +2,7 @@ import { parseArgs } from "node:util";
 import type { Policy } from "@durandal/hooks/policy";
 import type { WebConfig } from "@durandal/tools";
 import { SessionStore } from "../chat/session-store.ts";
+import type { TurnBudgetLimits } from "../chat/turn-budget.ts";
 import type { Palette } from "../ui/theme/palette.ts";
 import { defaultTheme, type ThemeOptions } from "../ui/theme/themes.ts";
 import { loadConfig } from "./config.ts";
@@ -21,6 +22,7 @@ export interface Options extends ThemeOptions {
   launchLogo: boolean;
   notifications: boolean;
   maxConcurrentCompletions: number;
+  turnBudget?: Partial<TurnBudgetLimits>;
   web?: WebConfig;
 }
 
@@ -31,7 +33,8 @@ export function parseOptions(
 ): Options {
   const { values } = parseArgs({ args, allowNegative: true, options: flags });
   const { DURANDAL_THEME } = env;
-  const config = values.help ? {} : loadConfig(env, cwd);
+  const trustProject = values["trust-project"] ?? false;
+  const config = values.help ? {} : loadConfig(env, cwd, trustProject);
   const themes = resolveThemes(config.themes);
   const explicit = values.theme ?? DURANDAL_THEME ?? config.theme;
   const saved =
@@ -53,6 +56,7 @@ export function parseOptions(
     throw new Error("Use --decision-model with a model ID or provider/id.");
   return {
     ...(config.web && { web: config.web }),
+    ...(config.turnBudget && { turnBudget: config.turnBudget }),
     maxConcurrentCompletions: limit,
     help: values.help,
     list: values.list,

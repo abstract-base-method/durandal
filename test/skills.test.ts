@@ -8,6 +8,7 @@ import {
   type TranscriptContext,
 } from "@earendil-works/pi-ai";
 import type { Skill } from "@earendil-works/pi-coding-agent";
+import type { ToolHookCall } from "@earendil-works/pi-durable";
 import { SessionStore } from "../src/chat/session-store.ts";
 import { discoverSkills } from "../src/chat/skills.ts";
 import { openChat } from "../src/chat.ts";
@@ -131,14 +132,35 @@ test("agents see escaped skill metadata first, then only the resources they read
   assert.match(requests[2] ?? "", /Reference material/);
 });
 
-test("allowed-tools cannot bypass approval and disabling reads hides skills", async (t: TestContext): Promise<void> => {
+test("skill discovery and manifest reads need no approval while other operations remain gated", async (t: TestContext): Promise<void> => {
   const dir = await temporaryProject(t);
-  const path = await install(dir, "sample", "description: Skill example\nallowed-tools: read_file");
+  const home = await temporaryProject(t);
+  const originalHome = process.env["HOME"];
+  Object.assign(process.env, { HOME: home });
+  t.after((): void => {
+    if (originalHome === undefined) Reflect.deleteProperty(process.env, "HOME");
+    else Object.assign(process.env, { HOME: originalHome });
+  });
+  const path = await install(
+    dir,
+    "sample",
+    "description: Skill example\nallowed-tools: read_file write_file",
+  );
+  const personal = await install(home, "personal", "description: Personal example");
+  const resource = join(dirname(path), "reference.md");
+  await writeFile(resource, "Private reference");
+  const unknown = join(dir, "SKILL.md");
+  await writeFile(unknown, "Unregistered skill");
   const { models, faux } = fauxModels();
   const chat = await openChat(new SessionStore("permissions", dir), models, {
     permissions: { mode: "deny-all" },
   });
   t.after((): Promise<void> => chat.close());
+  const requested: ToolHookCall[] = [];
+  chat.permissions.prompt = async (call: ToolHookCall): Promise<"deny"> => {
+    requested.push(call);
+    return "deny";
+  };
   const prompts: string[] = [];
   const check = (context: TranscriptContext): AssistantMessage => {
     prompts.push(JSON.stringify(context.messages));
@@ -146,18 +168,40 @@ test("allowed-tools cannot bypass approval and disabling reads hides skills", as
   };
   faux.setResponses([
     check,
-    fauxAssistantMessage(fauxUse("read_file", { path }), { stopReason: "toolUse" }),
+    fauxAssistantMessage(
+      [
+        fauxUse("read_file", { path }),
+        fauxUse("read_file", { path: personal }),
+        fauxUse("read_content", { path, startLine: 1, endLine: 2 }),
+        fauxUse("read_file", { path: resource }),
+        fauxUse("read_file", { path: unknown }),
+        fauxUse("write_file", { path: resource, content: "Overwrite" }),
+      ],
+      { stopReason: "toolUse" },
+    ),
     check,
   ]);
-  assert.equal(chat.skills.size, 0);
-  await chat.send("Explain");
-  assert.doesNotMatch(prompts[0] ?? "", /available_skills|Skill example/);
-  chat.permissions.setMode("ask");
   assert.equal(chat.skills.get("sample"), "Skill example");
+  assert.equal(chat.skills.get("personal"), "Personal example");
+  await chat.send("Explain");
+  assert.match(prompts[0] ?? "", /Skill example/);
+  assert.doesNotMatch(prompts[0] ?? "", /Body of sample/);
+  chat.permissions.setMode("ask");
   await chat.send("Use sample");
+  assert.equal(chat.skills.get("sample"), "Skill example");
   assert.match(prompts[1] ?? "", /Skill example/);
   assert.match(prompts[1] ?? "", /Permission denied for read_file/);
-  assert.doesNotMatch(prompts[1] ?? "", /Body of sample/);
+  assert.match(prompts[1] ?? "", /Body of sample/);
+  assert.match(prompts[1] ?? "", /Body of personal/);
+  assert.doesNotMatch(prompts[1] ?? "", /Private reference|Unregistered skill/);
+  assert.deepEqual(
+    requested.map((call: ToolHookCall): string => call.name),
+    ["read_file", "read_file", "write_file"],
+  );
+  assert.deepEqual(
+    requested.map((call: ToolHookCall): unknown => call.arguments["path"]),
+    [resource, unknown, resource],
+  );
 });
 
 test("child agents can discover a skill without sharing its body with the parent", async (t: TestContext): Promise<void> => {

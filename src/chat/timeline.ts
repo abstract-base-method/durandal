@@ -1,9 +1,6 @@
-import { dirname } from "node:path";
 import type { ToolTimeline } from "@durandal/hooks";
-import { agentInstructions, type InstructionFile } from "@durandal/tools";
+import type { InstructionFile, SearchLaunchObserver } from "@durandal/tools";
 import { type Context, BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
-import { copyJson } from "@earendil-works/chord/json";
-import { contentText } from "@earendil-works/pi-ai";
 import {
   type Conversation,
   type ConversationId,
@@ -11,23 +8,37 @@ import {
   type EntryDraft,
   type HookApi,
   LiveDoc,
-  type ToolDiagnostic,
   type ToolExecutionResult,
   type ToolHookCall,
   type Tx,
 } from "@earendil-works/pi-durable";
 import { agentId } from "./agent-id.ts";
-import { instruct } from "./instructions.ts";
-import type { AgentMessage, GoalInput, ToolLine } from "./line.ts";
+import type { AgentMessage, GoalInput, ServiceLine, ToolLine } from "./line.ts";
+import {
+  boundTimelineArguments,
+  boundTimelineDiagnostics,
+  boundTimelineOutput,
+  boundTimelineText,
+  timelineLimits,
+} from "./timeline-limits.ts";
+
+export {
+  boundTimelineArguments,
+  boundTimelineDiagnostics,
+  boundTimelineOutput,
+  boundTimelineText,
+  timelineLimits,
+} from "./timeline-limits.ts";
 
 export const goalEvent = defineEntry<{ goal: GoalInput }>("durandal.goal");
 export const messageEvent = defineEntry<AgentMessage>("durandal.transit");
+export const serviceLaunchEvent = defineEntry<ServiceLine>("durandal.service-launch");
 
 type ToolEvent = Omit<ToolLine, "role" | "order"> & { task: number };
 export const toolEvent = defineEntry<ToolEvent>("durandal.tool");
 
 export class Timeline {
-  readonly launch: InstructionFile;
+  launch: InstructionFile;
 
   constructor(launch: InstructionFile) {
     this.launch = launch;
@@ -35,12 +46,6 @@ export class Timeline {
 
   root?: Conversation;
   changed?: () => void;
-
-  readonly onRead = async (path: string, id: ConversationId): Promise<void> => {
-    if (!this.root) return;
-    const file = await agentInstructions(dirname(path));
-    await instruct(this.root, id, file, "read");
-  };
 
   private async append(entry: EntryDraft, ids: ConversationId[]): Promise<void> {
     const root = this.root;
@@ -62,10 +67,21 @@ export class Timeline {
       from: agentId(sender),
       recipients: recipients.map(agentId),
       mode,
-      text,
+      text: boundTimelineText(text, timelineLimits.agentMessageCharacters),
     };
     await this.append({ kind: messageEvent.kind, data }, [sender, ...recipients]);
   }
+
+  readonly searchLaunch: SearchLaunchObserver = async (launch, conversationId) => {
+    const data: ServiceLine = {
+      ...launch,
+      role: "service",
+      agent: agentId(conversationId),
+      service: "searxng",
+      text: `durandal started SearXNG container ${launch.containerId} via ${launch.runtime}`,
+    };
+    await this.append({ kind: serviceLaunchEvent.kind, data }, [conversationId]);
+  };
 
   private async record(
     call: ToolHookCall,
@@ -77,10 +93,8 @@ export class Timeline {
     const { calls } = call.arguments;
     if (call.name === "use" && Array.isArray(calls) && (!result || result.output?.length))
       return undefined;
-    const output = contentText(result?.output ?? []);
-    const diagnostics = result?.diagnostics
-      ?.map((diagnostic: ToolDiagnostic): string => diagnostic.message)
-      .join("\n");
+    const output = boundTimelineOutput(result);
+    const diagnostics = boundTimelineDiagnostics(result?.diagnostics);
     // A command can produce output before failing. Keep its exit status visible too.
     const text =
       output && result?.isError && diagnostics
@@ -96,14 +110,18 @@ export class Timeline {
       details && typeof details === "object" && !Array.isArray(details) ? details : {};
     const data: ToolEvent = {
       task: api.taskId,
-      ...(typeof diff === "string" && !result?.isError && { diff }),
+      ...(typeof diff === "string" &&
+        !result?.isError && { diff: boundTimelineText(diff, timelineLimits.diffCharacters) }),
       ...(intelligentlyApproved && { intelligentlyApproved }),
       ...(live?.run && live.tools && live.tools.length > 1 ? { group: live.run.taskId } : {}),
       agent: agentId(api.conversationId),
-      name: call.name,
-      args: copyJson(call.arguments) ?? null,
+      name: boundTimelineText(call.name, timelineLimits.toolNameCharacters),
+      args: boundTimelineArguments(call.arguments),
       status: !result ? "running" : result.isError ? "error" : "done",
-      text,
+      text: boundTimelineText(
+        text,
+        timelineLimits.outputCharacters + timelineLimits.diagnosticCharacters + 1,
+      ),
     };
     await this.append({ kind: toolEvent.kind, data }, [api.conversationId]);
     return undefined;

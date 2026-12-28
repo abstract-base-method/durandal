@@ -9,7 +9,7 @@ export const skill: Command = {
   execute(context: CommandContext, argument: string): void {
     const { actions } = context;
     if (!actions.skills.size) {
-      actions.warn("No skills available. Check .agents/skills and read_file permissions.");
+      actions.warn("No skills available. Check .agents/skills.");
       return;
     }
     const name = argument.split(/\s/, 1)[0];

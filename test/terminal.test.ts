@@ -45,6 +45,7 @@ async function startTerminal(
   model?: string,
   startIntelligent: boolean = false,
   cwd?: string,
+  trustProject: boolean = false,
 ): Promise<TerminalSession> {
   const runtime = await ModelRuntime.create({
     credentials: new InMemoryCredentialStore(),
@@ -54,7 +55,7 @@ async function startTerminal(
   runtime.registerNativeProvider(provider);
   const storage = cwd ? new SessionStore("test", cwd) : new MemoryStorage();
   const options = cwd
-    ? parseOptions([], { HOME: cwd }, cwd)
+    ? parseOptions(trustProject ? ["--trust-project"] : [], { HOME: cwd }, cwd)
     : { theme: undefined, themeName: "system", configuredTheme: undefined, themes };
   const chat = await openChat(storage, runtime, {
     model,
@@ -165,6 +166,7 @@ test("/theme applies picker and direct choices without editing a managed config"
     undefined,
     false,
     cwd,
+    true,
   );
   submit("/theme");
   assert.match(frame(), /Select theme[\s\S]*system ✓/);
@@ -181,7 +183,7 @@ test("/theme applies picker and direct choices without editing a managed config"
   assert.ok(tui.getScreenLines()[0]?.includes(background));
   assert.deepEqual(tui.panel, parseColor("#445566"));
   assert.equal(SessionStore.themePreference(cwd), "dusk");
-  assert.equal(parseOptions([], { HOME: cwd }, cwd).themeName, "system");
+  assert.equal(parseOptions(["--trust-project"], { HOME: cwd }, cwd).themeName, "system");
   submit("/theme unknown");
   await setImmediate();
   assert.match(frame(), /Unknown theme/);

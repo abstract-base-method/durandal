@@ -42,7 +42,7 @@ test("workspace shortcuts reflect the active model and give way to drafts, menus
   screen.model = "provider/model";
   screen.transcript.setHistory([{ role: "developer", agent: "root", path: "AGENTS.md", text: "" }]);
   const connected = frame();
-  assert.match(connected, /instructed by AGENTS.md/);
+  assert.match(connected, /durandal informed by AGENTS.md/);
   assert.match(connected, /\/goal +Set a goal/);
   assert.doesNotMatch(connected, /\/login/);
   screen.showPicker("effort", ["off", "low"]);

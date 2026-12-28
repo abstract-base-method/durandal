@@ -1,4 +1,5 @@
-import type { ToolContext, ToolModule } from "../../core/index.ts";
+import type { ConversationId } from "@earendil-works/pi-durable";
+import type { ToolContext, ToolExecutionApi, ToolModule } from "../../core/index.ts";
 import type { WebPolicy } from "../domains.ts";
 import { deadline, readBody } from "../http.ts";
 import { results } from "./results.ts";
@@ -6,7 +7,7 @@ import { parameters, type Search } from "./schema.ts";
 
 interface Service {
   policy: WebPolicy;
-  endpoint(signal?: AbortSignal): Promise<URL>;
+  endpoint(conversationId: ConversationId, signal?: AbortSignal): Promise<URL>;
 }
 
 // SearXNG only understands day, month and year. Enforce every cutoff locally too.
@@ -39,10 +40,12 @@ export const webSearch: ToolModule<typeof parameters, Service> = {
   async execute(
     args: Search,
     { policy, endpoint }: Service,
-    { abortSignal }: ToolContext,
+    context: ToolContext,
+    api: ToolExecutionApi,
   ): Promise<string> {
+    const { abortSignal } = context;
     const filter = await policy.filter(abortSignal);
-    const url = await endpoint(abortSignal);
+    const url = await endpoint(api.conversationId, abortSignal);
     url.searchParams.set("q", args.query.trim());
     url.searchParams.set("format", "json");
     if (args.freshness) url.searchParams.set("time_range", ranges[args.freshness]);

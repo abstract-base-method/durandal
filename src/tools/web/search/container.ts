@@ -1,12 +1,12 @@
 import { setTimeout } from "node:timers/promises";
 import { ContainerRuntime } from "../../core/container/index.ts";
 import { deadline } from "../http.ts";
+import { inspectManaged, serviceLabel, serviceName } from "./service-inspect.ts";
 
-const name = "durandal-searxng";
-const label = "io.durandal.service=searxng";
-const image = "docker.io/searxng/searxng:latest";
-// Configure JSON in the disposable container. No host files or query text enter the command.
-const start = `cat > /etc/searxng/settings.yml <<EOF
+// Multi-architecture manifest for SearXNG 2026.12.26-34c191342.
+export const searchImage =
+  "ghcr.io/searxng/searxng@sha256:65fbc80818551d6709ec3e231a4c33fa10fa51102be750fae1cffa0f5d29103b";
+export const searchStart = `cat > /etc/searxng/settings.yml <<EOF
 use_default_settings: true
 server:
   secret_key: "$(head -c 32 /dev/urandom | base64)"
@@ -15,99 +15,176 @@ search:
 EOF
 exec /usr/local/searxng/entrypoint.sh`;
 
-async function running(
+export interface ManagedSearchLaunch {
+  readonly runtime: string;
+  readonly image: string;
+  readonly name: string;
+  readonly containerId: string;
+}
+
+type LaunchObserver = (launch: ManagedSearchLaunch) => void | Promise<void>;
+
+function validId(value: string): boolean {
+  return /^[a-f0-9]{64}$/.test(value);
+}
+
+async function port(runtime: ContainerRuntime, id: string, signal: AbortSignal): Promise<URL> {
+  const mapping = await runtime.capture({ action: "port", args: [id, "8080/tcp"] }, signal);
+  const match = /^127\.0\.0\.1:(\d{1,5})$/.exec(mapping);
+  const parsed = Number(match?.[1]);
+  if (!parsed || parsed > 65535)
+    throw new Error("Expected a loopback port for Durandal's SearXNG container.");
+  return new URL(`http://127.0.0.1:${parsed}/search`);
+}
+
+async function verifiedEndpoint(
+  runtime: ContainerRuntime,
+  id: string,
+  signal: AbortSignal,
+): Promise<URL> {
+  await inspectManaged(runtime, id, searchImage, searchStart, signal);
+  return port(runtime, id, signal);
+}
+
+async function existingService(
   runtime: ContainerRuntime,
   signal: AbortSignal,
 ): Promise<string | undefined> {
+  signal.throwIfAborted();
   const rows = await runtime.capture(
     {
       action: "ps",
-      options: ["--filter", `label=${label}`, "--format", "{{.ID}} {{.Names}}"],
+      options: [
+        "--no-trunc",
+        "--filter",
+        `label=${serviceLabel}`,
+        "--format",
+        "{{.ID}} {{.Names}}",
+      ],
     },
     signal,
   );
-  for (const line of rows.split("\n")) {
-    const [id, container] = line.split(/\s+/);
-    if (id && /^[a-f0-9]{12,64}$/.test(id) && container === name) return id;
+  const candidates = rows.split("\n").filter((line: string): boolean => {
+    return line.trim().split(/\s+/)[1] === serviceName;
+  });
+  if (candidates.length > 1)
+    throw new Error("Multiple SearXNG containers exist; refusing to choose one.");
+  const candidate = candidates[0];
+  if (candidate) {
+    const [id, containerName] = candidate.split(/\s+/);
+    if (!id || !validId(id) || containerName !== serviceName)
+      throw new Error("A conflicting SearXNG container exists; refusing to use it.");
+    return id;
   }
   return undefined;
 }
 
-async function launch(runtime: ContainerRuntime, signal: AbortSignal): Promise<string> {
-  try {
-    await runtime.capture(
-      {
-        action: "run",
-        options: [
-          "--detach",
-          "--rm",
-          "--name",
-          name,
-          "--label",
-          label,
-          "--publish",
-          "127.0.0.1::8080/tcp",
-          "--entrypoint",
-          "/bin/sh",
-        ],
-        args: [image, "-ec", start],
-      },
-      signal,
-    );
-  } catch (cause) {
-    // The runtime reserves the name atomically. A racing harness may have won.
-    signal.throwIfAborted();
-    for (let attempt = 0; attempt < 5; attempt++) {
-      const id = await running(runtime, signal);
-      if (id) return id;
-      await setTimeout(200, undefined, { signal });
+export function describeManagedSearch(runtime: ContainerRuntime): Readonly<Record<string, string>> {
+  return {
+    runtime: runtime.identity,
+    image: searchImage,
+    name: serviceName,
+    publish: "127.0.0.1::8080/tcp",
+    tmpfs: "/etc/searxng:rw,noexec,nosuid,nodev; /var/cache/searxng:rw,noexec,nosuid,nodev",
+    entrypoint: "/bin/sh",
+    command: `-ec ${searchStart}`,
+  };
+}
+
+async function waitReady(endpoint: URL, signal: AbortSignal | undefined): Promise<void> {
+  const ready = deadline(signal, 30000);
+  const health = new URL("/healthz", endpoint);
+  while (!ready.aborted) {
+    try {
+      const response = await fetch(health, { signal: deadline(ready, 1500), redirect: "error" });
+      await response.body?.cancel();
+      if (response.ok) return;
+    } catch {
+      signal?.throwIfAborted();
     }
-    throw new Error(
-      "Could not start Durandal's SearXNG container. Check the runtime, image and container name.",
-      { cause },
-    );
+    await setTimeout(250, undefined, { signal: ready });
   }
-  const id = await running(runtime, signal);
-  if (!id) throw new Error("Durandal's SearXNG container did not start.");
-  return id;
+  signal?.throwIfAborted();
+  throw new Error("SearXNG did not become ready. Run durandal clean and retry.");
+}
+
+async function launchService(
+  runtime: ContainerRuntime,
+  signal: AbortSignal,
+  onLaunch?: LaunchObserver,
+): Promise<string> {
+  const output = await runtime.capture(
+    {
+      action: "run",
+      options: [
+        "--detach",
+        "--rm",
+        "--name",
+        serviceName,
+        "--label",
+        serviceLabel,
+        "--publish",
+        "127.0.0.1::8080/tcp",
+        "--tmpfs",
+        "/etc/searxng:rw,noexec,nosuid,nodev",
+        "--tmpfs",
+        "/var/cache/searxng:rw,noexec,nosuid,nodev",
+        "--entrypoint",
+        "/bin/sh",
+      ],
+      args: [searchImage, "-ec", searchStart],
+    },
+    signal,
+  );
+  if (!validId(output)) throw new Error("SearXNG runtime returned an invalid container ID.");
+  await onLaunch?.({
+    runtime: runtime.identity,
+    image: searchImage,
+    name: serviceName,
+    containerId: output,
+  });
+  return output;
 }
 
 export async function managedEndpoint(
   runtime: ContainerRuntime,
   signal?: AbortSignal,
+  onLaunch?: LaunchObserver,
 ): Promise<URL> {
   const startup = deadline(signal, 120000);
-  const id = (await running(runtime, startup)) ?? (await launch(runtime, startup));
-  const mapping = await runtime.capture({ action: "port", args: [id, "8080/tcp"] }, startup);
-  const port = Number(/^127\.0\.0\.1:(\d{1,5})$/.exec(mapping)?.[1]);
-  if (!port || port > 65535)
-    throw new Error("Expected a loopback port for Durandal's SearXNG container.");
-  const endpoint = new URL(`http://127.0.0.1:${port}/search`);
-  const health = new URL("/healthz", endpoint);
-  const ready = deadline(signal, 30000);
-  while (!ready.aborted) {
-    try {
-      const response = await fetch(health, { signal: deadline(ready, 1500), redirect: "error" });
-      await response.body?.cancel();
-      if (response.ok) return endpoint;
-    } catch {
-      // A published port can precede the HTTP listener.
-      signal?.throwIfAborted();
-    }
-    await setTimeout(250, undefined, { signal });
-  }
-  signal?.throwIfAborted();
-  throw new Error("SearXNG did not become ready. Run durandal clean and retry.");
+  const id =
+    (await existingService(runtime, deadline(startup, 30_000))) ??
+    (await launchService(runtime, startup, onLaunch));
+  const endpoint = await verifiedEndpoint(runtime, id, startup);
+  await waitReady(endpoint, signal);
+  return endpoint;
 }
 
 export async function cleanSearch(): Promise<boolean> {
   let stopped = false;
   for await (const runtime of ContainerRuntime.available()) {
     const signal = AbortSignal.timeout(30000);
-    const id = await running(runtime, signal);
-    if (!id) continue;
-    await runtime.capture({ action: "stop", args: [id] }, signal);
-    stopped = true;
+    const rows = await runtime.capture(
+      {
+        action: "ps",
+        options: [
+          "--no-trunc",
+          "--filter",
+          `label=${serviceLabel}`,
+          "--format",
+          "{{.ID}} {{.Names}}",
+        ],
+      },
+      signal,
+    );
+    for (const line of rows.split("\n")) {
+      if (!line.trim() || line.trim().split(/\s+/)[1] !== serviceName) continue;
+      const [id, containerName] = line.split(/\s+/);
+      if (!id || !validId(id) || containerName !== serviceName) continue;
+      await inspectManaged(runtime, id, searchImage, searchStart, signal);
+      await runtime.capture({ action: "stop", args: [id] }, signal);
+      stopped = true;
+    }
   }
   return stopped;
 }

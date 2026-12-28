@@ -14,4 +14,5 @@ export { directorySchema, parameters, rangeSchema } from "./parameters.ts";
 export { runMatcher } from "./run-matcher.ts";
 export { selectLines } from "./select-lines.ts";
 export { skillFiles } from "./skill-files.ts";
+export { type TextIdentity, textFile } from "./text-file.ts";
 export { registerTool, type ToolContext, type ToolModule } from "./tool.ts";

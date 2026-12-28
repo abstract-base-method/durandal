@@ -1,14 +1,17 @@
 import { awaitWithContext, type Context } from "@earendil-works/chord/context";
 import { type HookApi, LiveDoc, type TaskId, type ToolHookCall } from "@earendil-works/pi-durable";
-import type { Approvals } from "./approvals.ts";
 
 interface Slot {
   prepare: Promise<void>;
   prepared: PromiseWithResolvers<void>;
   execute: Promise<void>;
   finished: PromiseWithResolvers<void>;
-  allowAll: boolean;
-  pending?: { checked: PromiseWithResolvers<void>; execute: Promise<void> };
+  pending?: {
+    checked: PromiseWithResolvers<void>;
+    finished: PromiseWithResolvers<void>;
+    execute: Promise<void>;
+    admitted: boolean;
+  };
 }
 
 // Pi starts the discovery wrappers together. Each gets two turns in model order:
@@ -16,10 +19,10 @@ interface Slot {
 export class ToolRounds {
   private readonly slots = new Map<TaskId, Slot>();
 
-  private readonly permissions: Approvals;
+  private readonly waitForTerminal: (id: TaskId) => Promise<void>;
 
-  constructor(permissions: Approvals) {
-    this.permissions = permissions;
+  constructor(waitForTerminal: (id: TaskId) => Promise<void>) {
+    this.waitForTerminal = waitForTerminal;
   }
 
   private async slot(api: HookApi, ctx: Context): Promise<Slot> {
@@ -29,15 +32,23 @@ export class ToolRounds {
     // Another wrapper may have initialized the round during the read.
     const current = this.slots.get(api.taskId);
     if (current) return current;
-    const allowAll = this.permissions.mode === "allow-all";
     const ready = Promise.withResolvers<void>();
     let prepare = Promise.resolve();
-    let execute = allowAll ? Promise.resolve() : ready.promise;
+    let execute = ready.promise;
     for (const tool of live?.tools ?? []) {
       if (tool.taskId === undefined || tool.status === "done") continue;
       const prepared = Promise.withResolvers<void>();
       const finished = Promise.withResolvers<void>();
-      this.slots.set(tool.taskId, { prepare, prepared, execute, finished, allowAll });
+      const id = tool.taskId;
+      const slot = { prepare, prepared, execute, finished };
+      this.slots.set(id, slot);
+      const release = (): void => {
+        prepared.resolve();
+        finished.resolve();
+        if (this.slots.get(id) === slot) this.slots.delete(id);
+      };
+      // The task is terminal only after Pi joins its owned nested calls.
+      void this.waitForTerminal(id).then(release, release);
       prepare = prepare.then((): Promise<void> => prepared.promise);
       execute = execute.then((): Promise<void> => finished.promise);
     }
@@ -49,7 +60,7 @@ export class ToolRounds {
 
   async start(call: ToolHookCall, api: HookApi, ctx: Context): Promise<void> {
     const slot = await this.slot(api, ctx);
-    if (call.name === "use" && !slot.allowAll) {
+    if (call.name === "use") {
       await awaitWithContext(slot.prepare, ctx);
     } else {
       slot.prepared.resolve();
@@ -61,17 +72,17 @@ export class ToolRounds {
     // Invalid requests and scripts that issue no calls also advance the round.
     const slot = await this.slot(api, ctx);
     slot.prepared.resolve();
-    slot.finished.resolve();
-    this.slots.delete(api.taskId);
   }
 
   // A nested task reaches this point after its permission check, or in afterTool
   // if Pi rejected it before the check. Only one task at a time is being prepared.
-  async wait(call: ToolHookCall, ctx: Context): Promise<boolean> {
+  async wait(call: ToolHookCall, api: HookApi, ctx: Context): Promise<boolean> {
     const slot = call.parent && this.slots.get(call.parent.taskId);
     const pending = slot?.pending;
     if (!slot || !pending) return false;
     delete slot.pending;
+    pending.admitted = true;
+    void this.waitForTerminal(api.taskId).then(pending.finished.resolve, pending.finished.resolve);
     pending.checked.resolve();
     await awaitWithContext(pending.execute, ctx);
     return true;
@@ -80,11 +91,6 @@ export class ToolRounds {
   readonly batch = async <T>(id: TaskId, calls: readonly (() => Promise<T>)[]): Promise<T[]> => {
     const slot = this.slots.get(id);
     if (!slot) throw new Error("Missing tool round.");
-    if (slot.allowAll) {
-      const results: T[] = [];
-      for (const call of calls) results.push(await call());
-      return results;
-    }
     // A script may submit more batches after receiving earlier results.
     // Each batch needs its own barrier, even when the wrapper already had its turn.
     const prepared = Promise.withResolvers<void>();
@@ -93,13 +99,18 @@ export class ToolRounds {
     try {
       for (const call of calls) {
         const checked = Promise.withResolvers<void>();
-        slot.pending = { checked, execute };
+        const finished = Promise.withResolvers<void>();
+        const pending = { checked, finished, execute, admitted: false };
+        slot.pending = pending;
         const result = call();
         results.push(result);
         // A local argument error or cancellation may never reach a Pi hook.
-        const settle = (): void => checked.resolve();
-        const finished = result.then(settle, settle);
-        execute = execute.then((): Promise<void> => finished);
+        const settle = (): void => {
+          if (!pending.admitted) finished.resolve();
+          checked.resolve();
+        };
+        void result.then(settle, settle);
+        execute = execute.then((): Promise<void> => finished.promise);
         await checked.promise;
         delete slot.pending;
       }
@@ -107,6 +118,10 @@ export class ToolRounds {
       slot.prepared.resolve();
       prepared.resolve();
     }
-    return Promise.all(results);
+    const settled = await Promise.allSettled(results);
+    return settled.map((result: PromiseSettledResult<T>): T => {
+      if (result.status === "rejected") throw result.reason;
+      return result.value;
+    });
   };
 }

@@ -11,7 +11,7 @@ import {
   type ProviderClassifier,
 } from "@earendil-works/pi-ai";
 import { githubCopilotProvider } from "@earendil-works/pi-ai/providers/github-copilot";
-import { MemoryStorage } from "@earendil-works/pi-durable";
+import { SessionStore } from "../src/chat/session-store.ts";
 import { openChat } from "../src/chat.ts";
 import { fauxUse } from "./faux-models.ts";
 import { temporaryProject } from "./temporary-project.ts";
@@ -35,7 +35,8 @@ test("Copilot offers only eligible classifiers and executes with the selected cl
     };
   };
   models.setProvider({ ...provider, streamSimple: faux.provider.streamSimple, classify });
-  const path = join(await temporaryProject(t), "note");
+  const project = await temporaryProject(t);
+  const path = join(project, "note");
   const available = ["gpt-6-luna-decisions", "microsoft-decision-1"];
   const chatModel = provider.getModels()[0];
   assert.ok(chatModel);
@@ -57,12 +58,12 @@ test("Copilot offers only eligible classifiers and executes with the selected cl
     );
     if (!ids.length) {
       await assert.rejects(
-        openChat(new MemoryStorage(), models, options),
+        openChat(new SessionStore(`test-${ids.length}`, project), models, options),
         /decision model from github-copilot/,
       );
       continue;
     }
-    const chat = await openChat(new MemoryStorage(), models, options);
+    const chat = await openChat(new SessionStore(`test-${ids.length}`, project), models, options);
     t.after((): Promise<void> => chat.close());
     const choices: string[] = [];
     chat.decisionSelection.prompt = async (

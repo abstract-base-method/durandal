@@ -20,6 +20,6 @@ export const readFile: ToolModule<typeof schema, FileReader> = {
     { abortSignal }: ToolContext,
     { conversationId }: ToolExecutionApi,
   ): Promise<string> {
-    return reader.read(path, conversationId, abortSignal);
+    return reader.read({ kind: "whole", path }, conversationId, abortSignal);
   },
 };

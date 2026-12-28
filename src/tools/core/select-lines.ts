@@ -7,15 +7,29 @@ export function selectLines(
   text: string,
   { startLine, endLine }: LineRange,
 ): { text: string; replace(content: string): string } {
-  const starts = [0];
+  if (
+    !Number.isSafeInteger(startLine) ||
+    !Number.isSafeInteger(endLine) ||
+    startLine < 1 ||
+    endLine < startLine
+  )
+    throw new RangeError("Expected an inclusive line range starting at 1.");
+  let line = 1;
+  let start = startLine === 1 ? 0 : undefined;
+  let end = text.length;
   for (const match of text.matchAll(/\r\n|\r|\n/g)) {
     const next = match.index + match[0].length;
-    if (next < text.length) starts.push(next);
+    if (next >= text.length) break;
+    line++;
+    if (line === startLine) start = next;
+    if (line === endLine + 1) {
+      end = next;
+      break;
+    }
   }
-  const start = starts[startLine - 1];
-  if (start === undefined || endLine < startLine || endLine > starts.length)
-    throw new RangeError(`Expected an inclusive line range within 1–${starts.length}.`);
-  const end = starts[endLine] ?? text.length;
+  if (start === undefined || endLine > line)
+    throw new RangeError(`Expected an inclusive line range within 1–${line}.`);
+  const from = start;
   const selected = text.slice(start, end);
   return {
     text: selected,
@@ -24,7 +38,7 @@ export function selectLines(
       let replacement = content.replace(/\r\n|\r|\n/g, newline);
       if (replacement && !replacement.endsWith(newline) && /[\r\n]$/.test(selected))
         replacement += newline;
-      return text.slice(0, start) + replacement + text.slice(end);
+      return text.slice(0, from) + replacement + text.slice(end);
     },
   };
 }

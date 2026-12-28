@@ -1,6 +1,17 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  linkSync,
+  mkdirSync,
+  readFileSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
 import { type TestContext, test } from "node:test";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import {
   type AssistantMessage,
   createModels,
@@ -31,6 +42,72 @@ test("project themes survive restarts independently of chats and model preferenc
   next.remember("other/model", "low");
   assert.equal(SessionStore.themePreference(cwd), "eldritch");
   assert.equal(SessionStore.themePreference(await temporaryProject(t)), undefined);
+});
+
+test("missing session lookups do not create storage and insecure precreated directories are rejected", async (t: TestContext): Promise<void> => {
+  const cwd = await temporaryProject(t);
+  const store = new SessionStore("safe", cwd);
+  assert.equal(store.exists(), false);
+  assert.deepEqual(store.names(), []);
+  assert.equal(existsSync(join(cwd, ".durandal")), false);
+  mkdirSync(join(cwd, ".durandal"), { mode: 0o755 });
+  chmodSync(join(cwd, ".durandal"), 0o755);
+  await assert.rejects(store.open(), /private 0700/);
+  const other = await temporaryProject(t);
+  symlinkSync(cwd, join(other, ".durandal"));
+  const linked = new SessionStore("safe", other);
+  await assert.rejects(linked.open(), /private 0700/);
+});
+
+test("session database migrates legacy 0644 mode and rejects links", async (t: TestContext): Promise<void> => {
+  const cwd = await temporaryProject(t);
+  const store = new SessionStore("safe", cwd);
+  const storage = await store.open();
+  await storage.close(BACKGROUND_CONTEXT);
+  chmodSync(store.path, 0o644);
+  assert.equal(store.exists(), false);
+  assert.equal(statSync(store.path).mode & 0o777, 0o600);
+  const linkedPath = `${store.path}.copy`;
+  linkSync(store.path, linkedPath);
+  assert.throws(store.exists.bind(store), /one link/);
+});
+
+test("session mode migration waits until the existing SQLite connection is closed", async (t: TestContext): Promise<void> => {
+  const store = new SessionStore("active", await temporaryProject(t));
+  const storage = await store.open();
+  try {
+    chmodSync(store.path, 0o644);
+    assert.throws((): boolean => store.exists(), /mode 0600/);
+    assert.equal(statSync(store.path).mode & 0o777, 0o644);
+  } finally {
+    await storage.close(BACKGROUND_CONTEXT);
+  }
+  assert.equal(store.exists(), false);
+  assert.equal(statSync(store.path).mode & 0o777, 0o600);
+});
+
+test("session database symlinks and unsafe sidecars are rejected", async (t: TestContext): Promise<void> => {
+  const cwd = await temporaryProject(t);
+  const directory = join(cwd, ".durandal");
+  mkdirSync(directory, { mode: 0o700 });
+  chmodSync(directory, 0o700);
+  const path = join(directory, "sessions.db");
+  const target = join(cwd, "target.db");
+  writeFileSync(target, "database");
+  symlinkSync(target, path);
+  const linked = new SessionStore("safe", cwd);
+  assert.throws((): boolean => linked.exists(), /regular file|symbolic/i);
+  const linkStore = new SessionStore("safe", await temporaryProject(t));
+  const storage = await linkStore.open();
+  await storage.close(BACKGROUND_CONTEXT);
+  writeFileSync(`${linkStore.path}-wal`, "wal");
+  chmodSync(`${linkStore.path}-wal`, 0o644);
+  linkStore.exists();
+  if (existsSync(`${linkStore.path}-wal`))
+    assert.equal(statSync(`${linkStore.path}-wal`).mode & 0o777, 0o600);
+  symlinkSync(target, `${linkStore.path}-journal`);
+  assert.throws((): boolean => linkStore.exists(), /regular file|symbolic/i);
+  assert.equal(readFileSync(target, "utf8"), "database");
 });
 
 test("SQLite persists separate named chats including tools, skipping no-turn launches", async (t: TestContext): Promise<void> => {
@@ -138,24 +215,30 @@ test("resuming SQLite restores the agent hierarchy, child chat and direct messag
   assert.ok(child);
   const view = await chat.agents(child.name);
   await chat.close();
-  assert.equal(view.lines[0]?.text, "investigate");
+  const launch = {
+    role: "agent",
+    from: "root",
+    mode: "launch",
+    recipients: [child.name],
+    text: "investigate",
+  };
+  const direct = {
+    role: "agent",
+    from: child.name,
+    mode: "direct",
+    recipients: ["root"],
+    text: "an update",
+  };
+  assert.deepEqual(view.lines[0], launch);
   assert.equal(view.lines.at(-1)?.text, "child answer");
-  for (const current of [view, tree]) {
-    assert.deepEqual(
-      current.lines.filter(
-        (line: (typeof current.lines)[number]): boolean => line.role === "agent",
-      ),
-      [
-        {
-          role: "agent",
-          from: child.name,
-          mode: "direct",
-          recipients: ["root"],
-          text: "an update",
-        },
-      ],
-    );
-  }
+  assert.deepEqual(
+    view.lines.filter((line: (typeof view.lines)[number]): boolean => line.role === "agent"),
+    [launch, direct],
+  );
+  assert.deepEqual(
+    tree.lines.filter((line: (typeof tree.lines)[number]): boolean => line.role === "agent"),
+    [direct],
+  );
 });
 
 test("last explicit model and effort seed new sessions while old sessions keep their choices", async (t: TestContext): Promise<void> => {

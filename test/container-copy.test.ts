@@ -124,7 +124,7 @@ test("per-tool allow-all applies only to that tool and session grants cover copi
   assert.deepEqual(prompts, ["extract_container_files"]);
 });
 
-test("intelligent reviews copies and only prompts for risk, globally and per tool", async (t: TestContext): Promise<void> => {
+test("intelligent mode requires manual permission for container transfers", async (t: TestContext): Promise<void> => {
   const runtime = await containerFixture(t);
   await runtime.install("docker");
   const project = await temporaryProject(t);
@@ -153,9 +153,9 @@ test("intelligent reviews copies and only prompts for risk, globally and per too
   });
   t.after((): Promise<void> => chat.close());
   const prompts: string[] = [];
-  chat.permissions.prompt = async (call: ToolHookCall): Promise<"deny"> => {
+  chat.permissions.prompt = async (call: ToolHookCall): Promise<"deny" | "once"> => {
     prompts.push(call.name);
-    return "deny";
+    return prompts.length === 2 ? "deny" : "once";
   };
   async function run(call: ToolCall): Promise<void> {
     faux.setResponses([
@@ -167,15 +167,19 @@ test("intelligent reviews copies and only prompts for risk, globally and per too
   await run(fauxUse("list_containers", {}));
   assert.equal(reviews.length, 0);
   await run(fauxUse("copy_to_container", { container, path, target }));
-  assert.equal(reviews.length, 1);
-  assert.deepEqual(prompts, []);
+  assert.equal(reviews.length, 0);
+  assert.deepEqual(prompts, ["copy_to_container"]);
   chat.permissions.setMode("intelligent");
   const download = { container, source: target, path: output };
   await run(fauxUse("extract_container_files", download));
   await assert.rejects(readFile(output), { code: "ENOENT" });
   await run(fauxUse("extract_container_files", download));
-  assert.equal(reviews.length, 3);
-  assert.deepEqual(prompts, ["extract_container_files"]);
+  assert.equal(reviews.length, 0);
+  assert.deepEqual(prompts, [
+    "copy_to_container",
+    "extract_container_files",
+    "extract_container_files",
+  ]);
   assert.equal(await readFile(output, "utf8"), "contents");
   assert.equal((await runtime.calls()).length, 4);
 });

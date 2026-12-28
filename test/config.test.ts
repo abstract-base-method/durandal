@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
@@ -7,6 +7,7 @@ import { permissionModes, toolRules } from "@durandal/hooks";
 import type { Rule } from "@durandal/hooks/policy";
 import { toolNames } from "@durandal/tools";
 import { SessionStore } from "../src/chat/session-store.ts";
+import { defaultTurnBudget } from "../src/chat/turn-budget.ts";
 import { loadConfig } from "../src/cli/config.ts";
 import type { Config } from "../src/cli/config-layer.ts";
 import { type Options, parseOptions } from "../src/cli/parse-options.ts";
@@ -70,7 +71,8 @@ test("terminal notifications default on and CLI flags override configuration", (
   assert.equal(options().notifications, true);
   assert.equal(options({}, ["--no-notifications"]).notifications, false);
   local("notifications = false");
-  assert.equal(options().notifications, false);
+  assert.equal(options().notifications, true);
+  assert.equal(options({}, ["--trust-project"]).notifications, false);
   assert.equal(options({}, ["--notifications"]).notifications, true);
 });
 
@@ -84,9 +86,11 @@ test("theme overrides win over the stored name, and missing custom themes fall b
   assert.equal(options({ DURANDAL_THEME: "eldritch" }).themeName, "eldritch");
   assert.equal(options({}, ["--theme", "system"]).theme, undefined);
   local('theme = "system"');
-  assert.equal(options().theme, undefined);
+  assert.notEqual(options().theme, undefined);
+  assert.equal(options({}, ["--trust-project"]).theme, undefined);
   local('[themes.dusk]\ncyan = "#445566"');
-  assert.equal(options().theme?.cyan, "#445566");
+  assert.notEqual(options().theme?.cyan, "#445566");
+  assert.equal(options({}, ["--trust-project"]).theme?.cyan, "#445566");
   store.rememberTheme("system");
   assert.equal(options().themeName, "system");
   assert.equal(options().theme, undefined);
@@ -118,11 +122,12 @@ launchLogo = false
 [tools]
 read_file = "ask"
 write_file = "deny"`);
-  assert.equal(options().defaultModel, "p/project/chat");
+  assert.equal(options().defaultModel, "p/user");
+  assert.equal(options({}, ["--trust-project"]).defaultModel, "p/project/chat");
   const env = {
     DURANDAL_CONFIG: '  {"model":"p/env","theme":"tokyonight","tools":{"read_file":"allow"}}',
   };
-  const merged = options(env);
+  const merged = options(env, ["--trust-project"]);
   assert.equal(merged.defaultModel, "p/env");
   assert.equal(merged.session, "notes");
   assert.equal(merged.launchLogo, false);
@@ -136,6 +141,7 @@ write_file = "deny"`);
     ]),
   });
   const cli = options({ ...env, DURANDAL_THEME: "system" }, [
+    "--trust-project",
     "-m",
     "p/cli",
     "-s",
@@ -163,11 +169,35 @@ test("DURANDAL_CONFIG accepts relative TOML and absolute JSON paths", (t: TestCo
   local('session = "local"\nlaunchLogo = false');
   writeFileSync(join(cwd, "custom.toml"), "launchLogo = true");
   const toml = options({ DURANDAL_CONFIG: "custom.toml" });
-  assert.equal(toml.session, "local");
+  assert.equal(toml.session, undefined);
   assert.equal(toml.launchLogo, true);
   const json = join(cwd, "custom.json");
   writeFileSync(json, '{"session":"override"}');
   assert.equal(options({ DURANDAL_CONFIG: json }).session, "override");
+});
+
+test("project config is ignored unless trusted, and explicit relative config stays trusted", (t: TestContext): void => {
+  const { cwd, local, options } = fixture(t);
+  local(
+    'theme = "unknown"\nmodel = "bad model"\npermissions = 27\nmaxConcurrentCompletions = "many"',
+  );
+  assert.equal(options().theme, themes.get("marathon"));
+  assert.equal(options().defaultModel, undefined);
+  assert.equal(options().permissions.mode, "by-tool");
+  assert.equal(options().maxConcurrentCompletions, 10);
+  assert.throws((): Options => options({}, ["--trust-project"]), /durandal.toml/);
+  writeFileSync(join(cwd, "override.toml"), 'session = "trusted"\npermissions = "deny-all"');
+  assert.equal(options({ DURANDAL_CONFIG: "override.toml" }).session, "trusted");
+  assert.equal(options({ DURANDAL_CONFIG: "override.toml" }).permissions.mode, "deny-all");
+});
+
+test("an untrusted project config link is never opened", (t: TestContext): void => {
+  const { home, cwd, options } = fixture(t);
+  const target = join(home, "malformed.toml");
+  writeFileSync(target, "theme = ");
+  symlinkSync(target, join(cwd, "durandal.toml"));
+  assert.equal(options().theme, themes.get("marathon"));
+  assert.throws((): Options => options({}, ["--trust-project"]), /durandal.toml/);
 });
 
 test("custom palettes merge per color and can be selected like built-ins", (t: TestContext): void => {
@@ -183,7 +213,7 @@ cyan = "#ABCDEF"`);
 panel = "#222333"
 red = "#ff9988"`);
   const env = { DURANDAL_CONFIG: '{"themes":{"dusk":{"red":"#ff6677"}}}' };
-  assert.deepEqual(options(env).theme, {
+  assert.deepEqual(options(env, ["--trust-project"]).theme, {
     ...themes.get("tokyonight-night"),
     background: "#111222",
     panel: "#222333",
@@ -191,20 +221,25 @@ red = "#ff9988"`);
   });
   const frost = { ...themes.get("eldritch"), cyan: "#ABCDEF" };
   assert.deepEqual(options({ DURANDAL_THEME: "frost" }).theme, frost);
-  assert.deepEqual(options(env, ["--theme", "frost"]).theme, frost);
-  assert.equal(options(env, ["--theme", "system"]).theme, undefined);
+  assert.deepEqual(options(env, ["--trust-project", "--theme", "frost"]).theme, frost);
+  assert.equal(options(env, ["--trust-project", "--theme", "system"]).theme, undefined);
   assert.equal(themes.get("tokyonight-night")?.background, "#1a1b26");
 });
 
 test("tool overrides preserve other defaults unless by-tool is explicit", (t: TestContext): void => {
   const { options, local } = fixture(t);
   local('[tools]\nread_file = "deny"');
-  const { permissions } = options({}, ["--tool", "question=ask"]);
+  const defaultPermissions = options().permissions;
+  assert.equal(defaultPermissions.mode, "by-tool");
+  if (defaultPermissions.mode === "by-tool")
+    assert.equal(defaultPermissions.rules.get("read_file"), "allow-from-base");
+  const trusted = options({}, ["--trust-project", "--tool", "question=ask"]);
+  const { permissions } = trusted;
   assert.equal(permissions.mode, "by-tool");
   assert.equal(permissions.rules.get("read_file"), "deny");
   assert.equal(permissions.rules.get("question"), "ask");
   assert.equal(permissions.rules.get("list_directory"), "allow-from-base");
-  assert.deepEqual(options({}, ["--permissions", "by-tool"]).permissions, {
+  assert.deepEqual(options({}, ["--trust-project", "--permissions", "by-tool"]).permissions, {
     mode: "by-tool",
     rules: new Map([["read_file", "deny"]]),
   });
@@ -214,10 +249,14 @@ test("changing permission modes clears inherited grants", (t: TestContext): void
   const { options, user, local } = fixture(t);
   user('permissions = "by-tool"\ntools.read_file = "allow"');
   local('permissions = "deny-all"');
-  assert.deepEqual(options().permissions, { mode: "deny-all" });
+  assert.deepEqual(options().permissions, {
+    mode: "by-tool",
+    rules: new Map([["read_file", "allow"]]),
+  });
+  assert.deepEqual(options({}, ["--trust-project"]).permissions, { mode: "deny-all" });
   assert.deepEqual(options({ DURANDAL_CONFIG: '{"permissions":"by-tool"}' }).permissions, {
     mode: "by-tool",
-    rules: new Map(),
+    rules: new Map([["read_file", "allow"]]),
   });
 });
 
@@ -251,7 +290,8 @@ test("config errors identify the source and --help remains accessible", (t: Test
     );
   }
   local("theme = ");
-  assert.throws((): Options => options(), /durandal.toml/);
+  assert.equal(options().help, undefined);
+  assert.throws((): Options => options({}, ["--trust-project"]), /durandal.toml/);
   assert.equal(options({ DURANDAL_THEME: "dusk" }, ["--help"]).help, true);
   assert.equal(options({}, ["-h"]).help, true);
   assert.throws((): Options => options({}, ["--unknown"]), /Unknown option/);
@@ -275,7 +315,7 @@ test("the example leaves defaults intact and documents every setting", (t: TestC
     name,
     permissions.rules.get(name) ?? "ask",
   ]);
-  assert.deepEqual(loadConfig({ HOME: home }, cwd), {
+  assert.deepEqual(loadConfig({ HOME: home }, cwd, true), {
     model: "openai/gpt-4.1-mini",
     decisionModel: "openai/gpt-6-luna",
     session: "notes",
@@ -283,6 +323,7 @@ test("the example leaves defaults intact and documents every setting", (t: TestC
     launchLogo: defaults.launchLogo,
     notifications: defaults.notifications,
     maxConcurrentCompletions: defaults.maxConcurrentCompletions,
+    turnBudget: defaultTurnBudget,
     web: {
       searxngUrl: "https://search.example.org",
       allowedDomains: ["example.org"],
@@ -292,18 +333,21 @@ test("the example leaves defaults intact and documents every setting", (t: TestC
     tools: Object.fromEntries(rules),
     themes: new Map([["dusk", { base: "marathon", ...defaults.theme }]]),
   } satisfies Required<Config>);
-  assert.deepEqual(options({}, ["--theme", "dusk"]).theme, defaults.theme);
+  assert.deepEqual(options({}, ["--trust-project", "--theme", "dusk"]).theme, defaults.theme);
 });
 
 test("web settings merge by key and reject invalid server URLs and domain rules", (t: TestContext): void => {
   const { options, user, local } = fixture(t);
   user('[web]\nsearxngUrl = "http://localhost:8080"\nallowedDomains = ["example.com"]');
   local('[web]\ndeniedDomains = ["blocked.example.com"]');
-  assert.deepEqual(options({ DURANDAL_CONFIG: '{"web":{"allowedDomains":[]}}' }).web, {
-    searxngUrl: "http://localhost:8080",
-    allowedDomains: [],
-    deniedDomains: ["blocked.example.com"],
-  });
+  assert.deepEqual(
+    options({ DURANDAL_CONFIG: '{"web":{"allowedDomains":[]}}' }, ["--trust-project"]).web,
+    {
+      searxngUrl: "http://localhost:8080",
+      allowedDomains: [],
+      deniedDomains: ["blocked.example.com"],
+    },
+  );
   for (const web of [
     { searxngUrl: "file:///etc/hosts" },
     { searxngUrl: "https://user:password@example.org/" },
@@ -346,22 +390,42 @@ test("completion concurrency defaults to ten, accepts config and CLI overrides, 
   const { options, local } = fixture(t);
   assert.equal(options().maxConcurrentCompletions, 10);
   local("maxConcurrentCompletions = 3");
-  assert.equal(options().maxConcurrentCompletions, 3);
+  assert.equal(options().maxConcurrentCompletions, 10);
+  assert.equal(options({}, ["--trust-project"]).maxConcurrentCompletions, 3);
   assert.equal(options({}, ["--max-concurrent-completions", "5"]).maxConcurrentCompletions, 5);
   assert.throws(
     (): Options => options({}, ["--max-concurrent-completions", "0"]),
     /positive integer/,
   );
   local("maxConcurrentCompletions = 1.5");
-  assert.throws((): Options => options(), /maxConcurrentCompletions/);
+  assert.throws((): Options => options({}, ["--trust-project"]), /maxConcurrentCompletions/);
+});
+
+test("turn budgets merge only through trusted configuration layers", (t: TestContext): void => {
+  const { options, user, local } = fixture(t);
+  user("[turnBudget]\nmodelAttempts = 64\ndurationMs = 600000");
+  local("[turnBudget]\nmodelAttempts = 1000\ngoalReviews = 32");
+  assert.deepEqual(options().turnBudget, { modelAttempts: 64, durationMs: 600000 });
+  assert.deepEqual(
+    options({ DURANDAL_CONFIG: '{"turnBudget":{"agentDepth":2}}' }, ["--trust-project"]).turnBudget,
+    { modelAttempts: 1000, durationMs: 600000, goalReviews: 32, agentDepth: 2 },
+  );
+  for (const value of [0, -1, 1.5, 2_147_483_648]) {
+    assert.throws(
+      (): Options =>
+        options({ DURANDAL_CONFIG: JSON.stringify({ turnBudget: { durationMs: value } }) }),
+      /turnBudget/,
+    );
+  }
 });
 
 test("allow-from-base parses in configuration, CLI and per-tool rules", (t: TestContext): void => {
   const { options, local } = fixture(t);
   local('permissions = "allow-from-base"');
-  assert.deepEqual(options().permissions, { mode: "allow-from-base" });
+  assert.deepEqual(options().permissions.mode, "by-tool");
+  assert.deepEqual(options({}, ["--trust-project"]).permissions, { mode: "allow-from-base" });
   local('permissions = "by-tool"\ntools.read_file = "allow-from-base"');
-  assert.deepEqual(options().permissions, {
+  assert.deepEqual(options({}, ["--trust-project"]).permissions, {
     mode: "by-tool",
     rules: new Map([["read_file", "allow-from-base"]]),
   });
@@ -373,7 +437,7 @@ test("allow-from-base parses in configuration, CLI and per-tool rules", (t: Test
 test("allow-all and intelligent are available per tool in config and on the CLI", (t: TestContext): void => {
   const { options, local } = fixture(t);
   local('[tools]\ncopy_to_container = "allow-all"\nextract_container_files = "intelligent"');
-  const { permissions } = options();
+  const { permissions } = options({}, ["--trust-project"]);
   assert.equal(permissions.mode, "by-tool");
   assert.equal(permissions.rules.get("copy_to_container"), "allow-all");
   assert.equal(permissions.rules.get("extract_container_files"), "intelligent");
@@ -389,15 +453,16 @@ test("intelligent is a launch mode in configuration and CLI", (t: TestContext): 
     mode: "intelligent",
   });
   local('permissions = "intelligent"');
-  assert.deepEqual(options().permissions, { mode: "intelligent" });
+  assert.deepEqual(options({}, ["--trust-project"]).permissions, { mode: "intelligent" });
 });
 
 test("CLI decision model overrides configuration without changing the chat model", (t: TestContext): void => {
   const { options, local } = fixture(t);
   local('model = "openai/gpt-4.1-mini"\ndecisionModel = "openai/gpt-6-luna"');
-  assert.equal(options().decisionModel, "openai/gpt-6-luna");
+  assert.equal(options().decisionModel, undefined);
+  assert.equal(options({}, ["--trust-project"]).decisionModel, "openai/gpt-6-luna");
   const cli = options({}, ["--decision-model", "gpt-6-luna"]);
   assert.equal(cli.decisionModel, "gpt-6-luna");
-  assert.equal(cli.defaultModel, "openai/gpt-4.1-mini");
+  assert.equal(cli.defaultModel, undefined);
   assert.throws((): Options => options({}, ["--decision-model", " "]), /decision-model/);
 });

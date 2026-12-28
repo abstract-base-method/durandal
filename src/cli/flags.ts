@@ -17,6 +17,11 @@ export const defaultMaxConcurrentCompletions = 10;
 export const flags = {
   help: { type: "boolean", short: "h", description: "Print this help" },
   list: { type: "boolean", synopsis: "standalone", description: "List available models" },
+  "trust-project": {
+    type: "boolean",
+    description: "Trust project configuration",
+    details: ["Load project durandal.toml, including permission rules and custom palettes."],
+  },
   model: {
     type: "string",
     short: "m",

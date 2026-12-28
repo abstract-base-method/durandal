@@ -3,7 +3,8 @@ import { AssistantEntry, type ContextView, UserEntry } from "@earendil-works/pi-
 import { agentId } from "./agent-id.ts";
 import { instructionEvent } from "./instructions.ts";
 import type { Line, ToolLine } from "./line.ts";
-import { goalEvent, messageEvent, toolEvent } from "./timeline.ts";
+import { readSyntheticInput, syntheticInputEvent } from "./synthetic-input.ts";
+import { goalEvent, messageEvent, serviceLaunchEvent, toolEvent } from "./timeline.ts";
 
 function hasMultipleCalls(message: AssistantMessage): boolean {
   let count = 0;
@@ -18,7 +19,19 @@ export function history({ entries }: ContextView): Line[] {
   const tools = new Map<number, ToolLine>();
   let group: number | undefined;
   for (const entry of entries) {
-    if (messageEvent.is(entry) || instructionEvent.is(entry)) {
+    if (syntheticInputEvent.is(entry)) {
+      const data = readSyntheticInput(entry.data);
+      if (data?.mode === "launch" || data?.mode === "review")
+        lines.push({
+          role: "agent",
+          from: data.from,
+          recipients: [agentId(entry.conversationId)],
+          mode: data.mode,
+          text: data.payload,
+        });
+      continue;
+    }
+    if (messageEvent.is(entry) || instructionEvent.is(entry) || serviceLaunchEvent.is(entry)) {
       lines.push(entry.data);
       continue;
     }

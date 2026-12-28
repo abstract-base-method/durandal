@@ -1,4 +1,4 @@
-import type { ToolRegistration } from "@earendil-works/pi-durable";
+import type { ConversationId, JsonObject, ToolRegistration } from "@earendil-works/pi-durable";
 import type { Schema } from "@earendil-works/pi-schema";
 import { copyToContainer } from "./copy-to-container/index.ts";
 import { ContainerRuntime } from "./core/container/index.ts";
@@ -30,7 +30,11 @@ import type { RunBatch } from "./use/invoke.ts";
 import { searchEndpoint } from "./web/config.ts";
 import { WebPolicy } from "./web/domains.ts";
 import { webGet } from "./web/get/index.ts";
-import { managedEndpoint } from "./web/search/container.ts";
+import {
+  describeManagedSearch,
+  type ManagedSearchLaunch,
+  managedEndpoint,
+} from "./web/search/container.ts";
 import { webSearch } from "./web/search/index.ts";
 import { writeContent } from "./write-content/index.ts";
 import { writeFile } from "./write-file/index.ts";
@@ -40,18 +44,47 @@ export type { AgentRequest, Transit } from "./subagent/index.ts";
 export { validateWebConfig, type WebConfig, webSchema } from "./web/config.ts";
 export { WebPolicy } from "./web/domains.ts";
 export { cleanSearch } from "./web/search/container.ts";
+export type { ManagedSearchLaunch };
 
-export function createTools(
-  questions: Questions = { prompt: undefined },
-  transit?: Transit,
-  onRead?: OnRead,
-  diff?: FileDiff,
-  web: WebPolicy = new WebPolicy(),
-): readonly ToolRegistration[] {
+export interface ToolCatalog {
+  readonly registrations: readonly ToolRegistration[];
+  readonly approvalDetails: ReadonlyMap<string, JsonObject>;
+}
+
+export type SearchLaunchObserver = (
+  launch: ManagedSearchLaunch,
+  conversationId: ConversationId,
+) => void | Promise<void>;
+
+interface WebToolOptions {
+  web?: WebPolicy;
+}
+
+interface ToolOptions extends WebToolOptions {
+  questions?: Questions;
+  transit?: Transit;
+  onRead?: OnRead;
+  diff?: FileDiff;
+}
+
+export function createTools({
+  questions = { prompt: undefined },
+  transit,
+  onRead,
+  diff,
+  web = new WebPolicy(),
+}: ToolOptions = {}): ToolCatalog {
   const reader = createFileReader(onRead);
   const writer = new SequentialFileWriter(diff);
   const { searxngUrl } = web;
-  return [
+  const endpoint = searxngUrl === undefined ? undefined : searchEndpoint(searxngUrl).href;
+  const approvalDetails = new Map<string, JsonObject>();
+  if (endpoint !== undefined)
+    approvalDetails.set(webSearch.name, {
+      endpoint,
+      disclosure: "SearXNG receives the query and may send it to its search engines.",
+    });
+  const registrations = [
     registerTool(readFile, reader),
     registerTool(writeFile, writer),
     registerTool(readContent, reader),
@@ -62,15 +95,16 @@ export function createTools(
     registerTool(questionTool, questions),
     registerTool(subagent, transit),
     registerTool(webGet, web),
-    ...(searxngUrl === undefined
+    ...(endpoint === undefined
       ? []
       : [
           registerTool(webSearch, {
             policy: web,
-            endpoint: async (): Promise<URL> => searchEndpoint(searxngUrl),
+            endpoint: async (): Promise<URL> => new URL(endpoint),
           }),
         ]),
   ];
+  return { registrations, approvalDetails };
 }
 
 interface OptionalTool<Service> {
@@ -102,36 +136,53 @@ export function isContainerTool(name: string): boolean {
 
 // Configuration must recognize every tool, including those unavailable on this host.
 export const toolNames: ReadonlySet<string> = new Set(
-  [...createTools(), ...containerTools, webSearch].map(
+  [...createTools().registrations, ...containerTools, webSearch].map(
     ({ name }: { name: string }): string => name,
   ),
 );
 
-export async function discoverTools(
-  enabled: (name: string) => boolean,
-  signal?: AbortSignal,
-  web: WebPolicy = new WebPolicy(),
-): Promise<readonly ToolRegistration[]> {
+interface DiscoveryOptions extends WebToolOptions {
+  enabled(name: string): boolean;
+  signal?: AbortSignal;
+  onSearchLaunch?: SearchLaunchObserver;
+}
+
+export async function discoverTools({
+  enabled,
+  signal,
+  web = new WebPolicy(),
+  onSearchLaunch,
+}: DiscoveryOptions): Promise<ToolCatalog> {
+  const approvalDetails = new Map<string, JsonObject>();
   const localSearch = web.searxngUrl === undefined;
   if (
     !(localSearch && enabled(webSearch.name)) &&
     !containerTools.some(({ name }: OptionalTool<ContainerRuntime>): boolean => enabled(name))
   )
-    return [];
+    return { registrations: [], approvalDetails };
   const runtime = await ContainerRuntime.detect(signal);
-  if (!runtime) return [];
-  const tools = containerTools.map(
+  if (!runtime) return { registrations: [], approvalDetails };
+  const registrations = containerTools.map(
     (tool: OptionalTool<ContainerRuntime>): ToolRegistration => tool.register(runtime),
   );
-  if (localSearch)
-    tools.push(
+  if (localSearch) {
+    const details = describeManagedSearch(runtime);
+    approvalDetails.set(webSearch.name, {
+      service: details,
+      disclosure:
+        "Local SearXNG may start or be reused and may send the query to its search engines.",
+    });
+    registrations.push(
       registerTool(webSearch, {
         policy: web,
-        endpoint: (abortSignal?: AbortSignal): Promise<URL> =>
-          managedEndpoint(runtime, abortSignal),
+        endpoint: (conversationId: ConversationId, signal?: AbortSignal): Promise<URL> =>
+          managedEndpoint(runtime, signal, (launch: ManagedSearchLaunch): void | Promise<void> =>
+            onSearchLaunch?.(launch, conversationId),
+          ),
       }),
     );
-  return tools;
+  }
+  return { registrations, approvalDetails };
 }
 
 const discoveryNames = new Set([search.name, list.name, "use"]);

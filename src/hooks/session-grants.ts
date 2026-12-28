@@ -1,11 +1,20 @@
 import type { Approval } from "./decision.ts";
 import type { Rule } from "./policy.ts";
 
-export type Target = { kind: "none" } | { kind: "local" | "external"; path: string };
+export type Target =
+  { kind: "none" } | { kind: "local" | "external"; path: string; pathGrants: boolean };
 type Grant = { scope: "allow" | "deny" } | { scope: "paths"; base: boolean; paths: Set<string> };
 
 export class SessionGrants {
   private readonly grants = new Map<string, Grant>();
+
+  explicitlyAllows(name: string, target: Target): boolean {
+    const grant = this.grants.get(name);
+    if (grant?.scope === "allow") return true;
+    if (grant?.scope !== "paths" || target.kind === "none" || !target.pathGrants) return false;
+    if (grant.base && target.kind === "local") return true;
+    return grant.paths.has(target.path);
+  }
 
   decide(name: string, target: Target, rule: Rule): "allow" | "deny" | "ask" {
     const grant = this.grants.get(name);
@@ -13,7 +22,7 @@ export class SessionGrants {
     if (rule === "allow" || rule === "allow-all" || grant?.scope === "allow") return "allow";
     if (target.kind === "none") return "ask";
     if (target.kind === "local" && rule === "allow-from-base") return "allow";
-    if (grant?.scope !== "paths") return "ask";
+    if (grant?.scope !== "paths" || !target.pathGrants) return "ask";
     if (grant.base && target.kind === "local") return "allow";
     return grant.paths.has(target.path) ? "allow" : "ask";
   }
@@ -33,6 +42,7 @@ export class SessionGrants {
       case "session-path":
       case "allow-from-base": {
         if (target.kind === "none") return false;
+        if (!target.pathGrants) return false;
         if (choice === "allow-from-base" && target.kind !== "local") return false;
         const grant = this.grants.get(name) ?? {
           scope: "paths",
