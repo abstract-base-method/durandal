@@ -1,6 +1,7 @@
 import { parseArgs } from "node:util";
 import type { Policy } from "@durandal/hooks/policy";
 import type { Palette } from "../ui/theme/palette.ts";
+import { defaultTheme } from "../ui/theme/themes.ts";
 import { loadConfig } from "./config.ts";
 import { resolveTheme } from "./config-layer.ts";
 import { parsePolicy } from "./parse-policy.ts";
@@ -43,7 +44,7 @@ export function parseOptions(
   });
   const { DURANDAL_THEME } = env;
   const config = values.help ? {} : loadConfig(env, cwd);
-  const theme = values.theme ?? DURANDAL_THEME ?? config.theme ?? "eldritch";
+  const theme = values.theme ?? DURANDAL_THEME ?? config.theme ?? defaultTheme;
   const limit = Number(
     values["max-concurrent-completions"] ?? config.maxConcurrentCompletions ?? 10,
   );

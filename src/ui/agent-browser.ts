@@ -52,7 +52,7 @@ export class AgentBrowser {
     };
     const footer = {
       render: (width: number): string[] => [
-        style.rule("─".repeat(width)),
+        style.divider(width),
         style.dim(
           truncateToWidth(
             this.transcript.selected
@@ -78,19 +78,19 @@ export class AgentBrowser {
     const count = Math.max(1, Math.floor(height / 3));
     const first = Math.max(0, Math.min(index - Math.floor(count / 2), this.rows.length - count));
     const title =
-      style.heading(style.bold(" Agents")) + style.dim(`  ${index + 1}/${this.rows.length}`);
+      style.tag(" Agents ") + style.brand("╱╱╱") + style.dim(`  ${index + 1}/${this.rows.length}`);
     const lines = [title];
     for (const { name, last, depth } of this.rows.slice(first, first + count)) {
       const indent = "  ".repeat(Math.min(Math.max(0, depth - 1), Math.floor(width / 6)));
       const branch = depth ? (last ? "└─ " : "├─ ") : "";
       const label = `${indent}${branch}${name}`;
-      lines.push(name === this.selected ? style.accent(` › ${label}`) : style.dim(`   ${label}`));
+      lines.push(style.choice(label, name === this.selected));
     }
     if (this.rows.length === 1) lines.push(style.dim("   No subagents yet"));
     lines.push(
       style.bold(` ${this.selected}`) +
         style.dim(` · ${style.clean(model ?? "No model")} · ${running ? "working" : "idle"}`),
-      style.rule("─".repeat(width)),
+      style.divider(width),
     );
     return lines.map((line: string): string => truncateToWidth(line, width));
   }

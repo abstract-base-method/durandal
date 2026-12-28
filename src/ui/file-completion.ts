@@ -118,7 +118,7 @@ export class FileCompletion {
     const first = Math.max(0, this.index - count + 1);
     const rows = this.matches.slice(first, first + count).map((path: string, i: number): string => {
       const label = style.clean(path);
-      return first + i === this.index ? style.accent(` › ${label}`) : style.dim(`   ${label}`);
+      return style.choice(label, first + i === this.index);
     });
     return limit > 1
       ? [style.dim(`  Files · ${this.index + 1}/${this.matches.length}`), ...rows]

@@ -52,7 +52,7 @@ export class QuestionView {
           multiple && index < choices.length ? (selected.has(index) ? "[x] " : "[ ] ") : "";
         const rows = wrapTextWithAnsi(check + clean(label), Math.max(1, inner - 2));
         for (const [i, row] of rows.entries()) {
-          body.push(focused ? accent((i ? "    " : "  › ") + row) : `    ${row}`);
+          body.push(i ? `    ${row}` : ` ${style.choice(row, focused)}`);
         }
       }
     }
@@ -61,7 +61,7 @@ export class QuestionView {
       input.focused = true;
       footer.push(...input.render(width));
     }
-    if (error) footer.push(`  ${bold(error)}`);
+    if (error) footer.push(`  ${style.signal(bold(error))}`);
     for (const hint of wrapTextWithAnsi(this.hints(), inner)) footer.push(dim(`  ${hint}`));
     this.pageSize = Math.max(1, height - footer.length - 4);
     const max = Math.max(0, body.length - this.pageSize);
@@ -70,7 +70,7 @@ export class QuestionView {
       if (active >= this.offset + this.pageSize) this.offset = active - this.pageSize + 1;
     }
     this.offset = Math.max(0, Math.min(max, this.offset));
-    const border = dim("─".repeat(width));
+    const border = style.divider(width);
     const scroll = max ? " · PgUp/PgDn" : "";
     return [
       border,

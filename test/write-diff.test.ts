@@ -77,6 +77,26 @@ test("small edits in long files retain their line numbers but large rewrites are
   assert.equal(writeDiff(prefix, "new\n".repeat(3000)), undefined);
 });
 
+test("expanded writes show additions in green and removals and errors in red", (t: TestContext): void => {
+  const env = { ...process.env, FORCE_COLOR: "1" };
+  Reflect.deleteProperty(env, "NO_COLOR");
+  t.mock.property(process, "env", env);
+  const line: ToolLine = {
+    role: "tool",
+    name: "write_file",
+    agent: "root",
+    order: 1,
+    args: { path: "test", content: "new" },
+    status: "done",
+    text: "Wrote to test",
+  };
+  const diff = toolRows({ ...line, diff: "-old\n+new" }, 80, true).join("\n");
+  assert.ok(diff.includes("\x1b[32m+new"));
+  assert.ok(diff.includes("\x1b[31m-old"));
+  const failed = toolRows({ ...line, status: "error", text: "Write failed" }, 80, true);
+  assert.ok(failed.join("\n").includes("\x1b[31mWrite failed"));
+});
+
 test("write frames sanitize controls and wrap wide changes at narrow widths", (): void => {
   const line: ToolLine = {
     role: "tool",

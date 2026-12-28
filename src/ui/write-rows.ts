@@ -8,8 +8,8 @@ export function writeRows({ args, diff, status, text }: ToolLine, append: Append
     if (!diff) append("No changes", style.dim);
     else {
       for (const row of diff.split("\n")) {
-        if (row.startsWith("+")) append(row, style.success);
-        else if (row.startsWith("-")) append(row, style.error);
+        if (row.startsWith("+")) append(row, style.brand);
+        else if (row.startsWith("-")) append(row, style.signal);
         else append(row, style.dim);
       }
     }
@@ -27,5 +27,5 @@ export function writeRows({ args, diff, status, text }: ToolLine, append: Append
       append(content.replace(/\r\n?/g, "\n") || "(empty)");
     }
   }
-  append(text || "…", status === "error" ? style.error : style.dim);
+  append(text || "…", status === "error" ? style.signal : style.dim);
 }

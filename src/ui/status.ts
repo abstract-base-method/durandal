@@ -13,8 +13,11 @@ export function statusRows(screen: Screen, width: number, limit: number): string
   if (screen.files.active) return screen.files.render(limit);
   if (screen.commands.selected) return screen.commands.render(limit, false);
   if (screen.turn) {
-    const elapsed = Date.now() - screen.turn.started;
-    const icon = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏".charAt(Math.floor(elapsed / 90) % 10);
+    const elapsed = Math.max(0, Date.now() - screen.turn.started);
+    const step = Math.floor(elapsed / 120) % 6;
+    const offset = Math.min(step, 6 - step);
+    const pulse =
+      style.rule("╱".repeat(offset)) + style.brand("█") + style.rule("╱".repeat(3 - offset));
     const rows: string[] = [];
     const next = screen.turn.pending[0];
     if (next) {
@@ -32,7 +35,7 @@ export function statusRows(screen: Screen, width: number, limit: number): string
       );
     const activity = screen.turn.reviewing ? "Reviewing goal" : "Working";
     rows.push(
-      ` ${style.brand(icon)} ${activity} ${dim(`· ${formatElapsed(elapsed)} · esc to interrupt`)}`,
+      ` ${pulse} ${style.bold(activity)} ${dim(`· ${formatElapsed(elapsed)} · Esc to interrupt`)}`,
     );
     return rows;
   }

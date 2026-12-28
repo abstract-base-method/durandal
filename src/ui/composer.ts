@@ -12,6 +12,30 @@ import { style } from "./style.ts";
 
 const { dim, accent, bold } = style;
 
+function shortcuts(width: number, filtering: string | undefined): string {
+  const hints: [string, string][] = filtering
+    ? [
+        ["↑↓", "select"],
+        filtering === "file" ? ["Tab/Enter", "complete"] : ["Enter", "choose"],
+        ["Esc", "cancel"],
+      ]
+    : [
+        ["/", "commands"],
+        ["$", "files"],
+        ["Ctrl+M", "model"],
+        ["Ctrl+T", "effort"],
+        ["Ctrl+O", "tools"],
+        ["/quit", ""],
+      ];
+  let line = "";
+  for (const [key, description] of hints) {
+    const next = `  ${accent(key)}${description ? dim(` ${description}`) : ""}`;
+    if (visibleWidth(line + next) > width) break;
+    line += next;
+  }
+  return line;
+}
+
 class ComposerEditor extends Editor {
   afterInput: (() => void) | undefined;
 
@@ -50,13 +74,14 @@ export class Composer {
   }
 
   private panel(text: string, width: number): string {
-    if (!this.shade) return text || dim("─".repeat(width));
+    if (!this.shade) return text;
     const padded = text + " ".repeat(Math.max(0, width - visibleWidth(text)));
     return paint(padded, { bg: this.shade }, getTerminalColorMode());
   }
 
   render(width: number, height: number, filtering: string | undefined): string[] {
     const inner = Math.max(1, width - 4);
+    const rail = (filtering ? accent : style.brand)("▌");
     const placeholder =
       filtering === "model"
         ? "Filter by provider or model"
@@ -67,16 +92,14 @@ export class Composer {
       .render(inner)
       .slice(1, -1)
       .map((row: string, i: number): string => {
-        const content = this.editor.getText() ? row : row.trimEnd() + dim(placeholder);
-        return this.panel((i === 0 ? style.brand(bold(" › ")) : "   ") + content, width);
+        const content = this.editor.getText() ? row : row.trimEnd() + dim(` ${placeholder}`);
+        const marker = i === 0 ? bold(" › ") : "   ";
+        return this.panel(rail + marker + content, width);
       });
-    const border = this.panel("", width);
-    const hints =
-      filtering === "file"
-        ? "↑↓ select   tab/enter complete   esc dismiss"
-        : filtering
-          ? "↑↓ select   enter choose   esc cancel"
-          : "/ commands  $ files  Ctrl+M model  Ctrl+T effort  Ctrl+O tools  /quit";
-    return height < 6 ? prompt : [border, ...prompt, border, dim(`  ${hints}`)];
+    const border = this.panel(
+      rail + (this.shade ? "" : style.rule("─".repeat(Math.max(0, width - 1)))),
+      width,
+    );
+    return height < 6 ? prompt : [border, ...prompt, border, shortcuts(width, filtering)];
   }
 }

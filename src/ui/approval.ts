@@ -10,7 +10,7 @@ import {
 import { style } from "./style.ts";
 import type { TerminalStatus } from "./terminal-status.ts";
 
-const { accent, bold, clean, dim } = style;
+const { bold, clean, dim } = style;
 
 type Scope = Extract<Approval, "session-path" | "allow-from-base" | "session-tool">;
 type Choice = { label: string; decision: Exclude<Approval, Scope> | "session" };
@@ -60,16 +60,16 @@ export async function requestApproval(
         lines.length > count ? ` · PgUp/PgDn ${offset + 1}–${offset + count}/${lines.length}` : "";
       const scope = scopes[scopeIndex];
       return [
-        dim("─".repeat(width)),
-        bold(`  Allow ${clean(call.name)}? · ${agent}`),
+        style.divider(width),
+        style.warning(bold(`  Allow ${clean(call.name)}?`)) + dim(` · ${agent}`),
         ...lines.slice(offset, offset + count).map((s: string): string => `  ${s}`),
         "",
         ...choices.map(({ label }: Choice, i: number): string =>
-          selected === i ? accent(` › ${label}`) : `   ${label}`,
+          style.choice(label, selected === i),
         ),
         hasPath && scope ? `  Session scope  ${bold(scope.label)} ${dim("· Tab to change")}` : "",
         dim(`  ↑↓ choose · Enter confirm · Esc deny${more}`),
-        dim("─".repeat(width)),
+        style.divider(width),
       ].map((row: string): string => truncateToWidth(row, width));
     },
     handleInput(data: string): void {

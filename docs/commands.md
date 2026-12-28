@@ -79,6 +79,6 @@ Flags override [configuration files and environment settings](setup.md#configure
 | `--tool <name>=<rule>`                  | Set a [tool rule](hooks.md#configure-tool-access) in `by-tool` mode. Repeat for other tools.              |
 | `--decision-model <provider/id>`        | Skip the picker and set the review model for [intelligent permissions](hooks.md#intelligent-permissions). |
 | `--max-concurrent-completions <count>`  | Limit simultaneous model calls. Use a positive integer (default: `10`).                                   |
-| `--theme <name>`                        | Select a built-in or custom theme.                                                                        |
+| `--theme <name>`                        | Select a built-in or custom theme. The default is `marathon`.                                             |
 | `--launch-logo`, `--no-launch-logo`     | Show or skip the launch animation.                                                                        |
 | `--notifications`, `--no-notifications` | Enable or disable terminal notifications (default: on).                                                   |

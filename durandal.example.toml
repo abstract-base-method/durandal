@@ -20,13 +20,14 @@
 ## Maximum simultaneous model calls (positive integer).
 # maxConcurrentCompletions = 10
 
-## Show the logo at startup (true or false).
+## Show the two-second launch animation (true or false).
 # launchLogo = true
 
 ## Send terminal notifications for questions, tool approvals and completed turns.
 # notifications = true
 
 ## Choose a built-in theme or the name of a custom theme defined below.
+##   "marathon"         Default.
 ##   "eldritch"
 ##   "system"           Use terminal colors.
 ##   "tokyonight"       Alias for "tokyonight-moon".
@@ -34,7 +35,7 @@
 ##   "tokyonight-storm"
 ##   "tokyonight-night"
 ##   "tokyonight-day"
-# theme = "eldritch"
+# theme = "marathon"
 
 ## Tool permission modes
 ##   "ask"              Ask before running a tool.
@@ -73,24 +74,25 @@
 ## underscores or hyphens. Built-in names are reserved.
 # [themes.dusk]
 
-## Choose a base palette.
+## Choose a base palette. Omitting the base keeps Eldritch for existing themes.
+##   "marathon"
 ##   "eldritch"
 ##   "tokyonight"
 ##   "tokyonight-moon"
 ##   "tokyonight-storm"
 ##   "tokyonight-night"
 ##   "tokyonight-day"
-# base = "eldritch"
+# base = "marathon"
 
-## Omitted colors inherit from the base. These are the Eldritch colors in #RRGGBB.
-# background = "#212337"
-# panel = "#171928"
-# foreground = "#ebfafa"
-# muted = "#abb4da"
-# line = "#5866a2"
-# red = "#f16c75"
-# green = "#37f499"
-# yellow = "#f1fc79"
-# blue = "#a48cf2"
-# magenta = "#f265b5"
-# cyan = "#04d1f9"
+## Omitted colors inherit from the base. These are the Marathon colors in #RRGGBB.
+# background = "#090b0d"
+# panel = "#191d20"
+# foreground = "#f1f4ec"
+# muted = "#a1acb3"
+# line = "#46515c"
+# red = "#ff572d"
+# green = "#d2ff00"
+# yellow = "#ffbc46"
+# blue = "#819aff"
+# magenta = "#ff66b5"
+# cyan = "#41e6f5"

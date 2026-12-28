@@ -31,6 +31,7 @@ export class Transcript implements Component {
   private readonly targetAtRow = new Map<number, Target>();
   private first = 1;
   private count = 0;
+  hasConversation = false;
   selected = 0;
   selectedRow = 0;
 
@@ -60,6 +61,7 @@ export class Transcript implements Component {
 
   setHistory(lines: Line[]): void {
     const previous = this.count;
+    this.hasConversation = lines.some((line: Line): boolean => line.role !== "developer");
     this.count = 0;
     this.messages = [];
     const groups = new Map<number, ToolLine[]>();
@@ -155,7 +157,7 @@ export class Transcript implements Component {
     if (partial.some((row: string): boolean => row.trim().length > 0)) {
       rows.push(
         ...partial.map(
-          (s: string, i: number): string => ` ${i === 0 ? style.success("•") : " "} ${s}`,
+          (s: string, i: number): string => ` ${i === 0 ? style.brand("•") : " "} ${s}`,
         ),
       );
     }

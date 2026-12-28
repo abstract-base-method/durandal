@@ -31,10 +31,9 @@ export class Commands {
     return choices
       .slice(start, start + limit)
       .map(({ name, description }: Command, index: number): string => {
-        const label = `/${name}`.padEnd(14) + description;
-        return !help && index + start === this.index
-          ? style.accent(` › ${label}`)
-          : style.dim(`   ${label}`);
+        const label = `/${name}`.padEnd(14);
+        const selected = !help && index + start === this.index;
+        return style.choice(label, selected) + (selected ? description : style.dim(description));
       });
   }
 }

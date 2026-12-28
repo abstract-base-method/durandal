@@ -1,5 +1,21 @@
 import type { Palette } from "./palette.ts";
 
+export const defaultTheme = "marathon";
+
+const marathon: Palette = {
+  background: "#090b0d",
+  panel: "#191d20",
+  foreground: "#f1f4ec",
+  muted: "#a1acb3",
+  line: "#46515c",
+  red: "#ff572d",
+  green: "#d2ff00",
+  yellow: "#ffbc46",
+  blue: "#819aff",
+  magenta: "#ff66b5",
+  cyan: "#41e6f5",
+};
+
 // Palette references: eldritch-theme/eldritch.nvim and folke/tokyonight.nvim (extras/lua).
 const eldritch: Palette = {
   background: "#212337",
@@ -56,6 +72,7 @@ const day: Palette = {
 };
 
 export const themes: ReadonlyMap<string, Palette | undefined> = new Map([
+  [defaultTheme, marathon],
   ["system", undefined],
   ["eldritch", eldritch],
   ["tokyonight", moon],

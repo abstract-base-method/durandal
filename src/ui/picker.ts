@@ -3,7 +3,7 @@ import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import type { Setting } from "../commands/index.ts";
 import { style } from "./style.ts";
 
-const { accent, bold, dim, clean } = style;
+const { bold, dim, clean } = style;
 
 const effort = {
   off: "No extra reasoning requested",
@@ -76,8 +76,10 @@ export class Picker {
     const rows = this.matches.slice(first, first + count).map((name: string, i: number): string => {
       const description = kind === "model" ? undefined : labels[name];
       const label = clean(name) + (name === current ? " ✓" : "");
-      const row = i + first === this.index ? accent(" › ") + bold(label) : dim(`   ${label}`);
-      return description ? row + dim(`  ${description}`) : row;
+      const selected = i + first === this.index;
+      if (!description) return style.choice(label, selected);
+      const column = kind === "effort" ? 11 : 19;
+      return style.choice(label.padEnd(column), selected) + dim(description);
     });
     return [
       bold(`  Select ${kind}`) + dim(`  ·  ${this.hint(busy)}`),
