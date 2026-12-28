@@ -16,11 +16,33 @@ Brackets mark optional arguments. In a picker, press **Enter** to confirm or **E
 | `/permissions [mode]` | Pick a [tool access mode](hooks.md#configure-tool-access) or set it for this session, e.g. `/permissions ask`.   | Yes            |
 | `/theme [name]`       | Pick a [theme](setup.md#appearance) or set it directly, e.g. `/theme eldritch`. Changes apply immediately.       | Yes            |
 | `/goal <request>`     | Work until a reviewer confirms completion or reports a blocker.                                                  | Yes            |
+| `/skill`, `/skills`   | Browse [Agent Skills](#agent-skills) or type `/skill <name> [request]` to ask for a specific one.                | Yes            |
 | `/agents`             | Browse the agent tree and read child chats. Press **←** to return to the main chat.                              | Yes            |
 | `/new`                | Start a new session. Keep the model and effort, restore launch permissions, and drop session grants and denials. | No             |
 | `/clear`              | Reset the active context. Keep the session name and permissions.                                                 | No             |
 | `/help`               | Show commands and shortcuts.                                                                                     | No             |
 | `/quit`, `/exit`      | Exit and print the resume command for a saved session.                                                           | No             |
+
+### Agent Skills
+
+A skill is a directory containing a `SKILL.md` file with YAML frontmatter and Markdown instructions. For example, save this as `.agents/skills/code-review/SKILL.md` in the directory where you launch Durandal:
+
+```text
+---
+name: code-review
+description: Review a patch for regressions and missing tests. Use when asked for a code review.
+---
+
+Start with the changed behavior. Report each finding with the file, line, and a concrete failing case.
+```
+
+Restart Durandal and type `/skill` or `/skills` anywhere in a prompt to see registered skills. Add a space and part of a name to filter. Use **↑** and **↓** to select a skill, **Tab** to complete its name without sending, or **Esc** to dismiss suggestions. For example, type `/skill code`, press **Tab**, then finish the request: `/skill code-review Check the retry logic`.
+
+Pressing **Enter** on `/skills` alone still opens the skill picker. Agents can also choose a skill when a normal request matches its description.
+
+Durandal scans `.agents/skills/<name>/SKILL.md` in the launch directory and `~/.agents/skills/<name>/SKILL.md` at startup. A valid project skill wins over a personal skill with the same name. Use the [Agent Skills format](https://agentskills.io/specification): the name must match the directory, and the description should say when to use the skill. Durandal skips invalid or unreadable entries, Git-ignored paths, symlinks, and frontmatter that does not fit in the first 64 KiB.
+
+When `read_file` is enabled, the model receives each skill's name, description, and absolute path, not its instructions. The agent reads the full file on demand and resolves relative references such as `references/checklist.md` from the skill directory. Reads and other tools follow [normal permissions](hooks.md#configure-tool-access), so a personal skill outside the project normally requires approval to read. The experimental `allowed-tools` field grants no permissions, and Durandal never runs bundled scripts automatically.
 
 ### While Durandal is working
 
@@ -52,6 +74,7 @@ Tool calls appear as they run. When the turn ends, the timeline replaces them wi
 | **Alt+Enter**                        | Insert a line break.                                                    |
 | **Ctrl+G**                           | Open the prompt in an external editor.                                  |
 | `$` + partial filename, then **Tab** | Insert the selected path.                                               |
+| `/skill` or `/skills`, then **Tab**  | Complete the skill name at the cursor. Use **↑** and **↓** to select.   |
 
 ### Terminal notifications
 

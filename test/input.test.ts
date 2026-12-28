@@ -25,6 +25,10 @@ function inputWindow(t: TestContext): InputWindow {
   const catalog: string[] = [];
   const unbind = bindInput(tui, screen, {
     catalog,
+    skills: new Map([
+      ["review", "Review changes"],
+      ["docs", "Write docs"],
+    ]),
     efforts: ["off", "low", "high"],
     themes: ["marathon", "system"],
     modes: ["ask", "deny-all"],
@@ -332,5 +336,102 @@ test("unbinding input stops the old command handlers", (t: TestContext): void =>
   unbind();
   terminal.input("\x03");
   submit("/new");
+  assert.deepEqual(events, []);
+});
+
+test("/skills filters skills and prepares an editable prompt without sending it", (t: TestContext): void => {
+  const { terminal, screen, events, submit, rendered } = inputWindow(t);
+  submit("/skills");
+  assert.match(rendered(), /Select skill/);
+  assert.match(rendered(), /Review changes/);
+  terminal.input("doc");
+  assert.doesNotMatch(rendered(), /Review changes/);
+  terminal.input("\r");
+  assert.equal(screen.composer.editor.getText(), "/skill docs ");
+  assert.deepEqual(events, []);
+  submit("/skill docs  Update\nthe README");
+  submit("/skill review");
+  submit("/skill missing");
+  assert.deepEqual(events, [
+    "Use the docs skill.\n\nUpdate\nthe README",
+    "Use the review skill.",
+    "Unknown skill. Use /skills to browse available skills.",
+  ]);
+});
+
+test("both skill aliases suggest names immediately and Tab completes the arrow selection", (t: TestContext): void => {
+  const { screen, terminal, events, rendered } = inputWindow(t);
+  const { editor } = screen.composer;
+  for (const command of ["/skill", "/skills"]) {
+    editor.setText("");
+    for (const key of command) terminal.input(key);
+    assert.match(rendered(), /Tab to complete/);
+    assert.match(rendered(), /› review +Review changes/);
+    assert.match(rendered(), /docs +Write docs/);
+    terminal.input("\x1b[B");
+    assert.match(rendered(), /› docs +Write docs/);
+    terminal.input("\x1b[A");
+    terminal.input("\x1b[A");
+    terminal.input("\t");
+    assert.equal(editor.getText(), `${command} docs `);
+    assert.doesNotMatch(rendered(), /Select skill/);
+  }
+  assert.deepEqual(events, []);
+  terminal.input("\r");
+  assert.deepEqual(events, ["Use the docs skill."]);
+});
+
+test("inline skill suggestions filter at the caret and preserve surrounding text", (t: TestContext): void => {
+  const { screen, terminal, events, rendered } = inputWindow(t);
+  const { editor } = screen.composer;
+  editor.setText("Keep this line\nPlease use /skills reZZ today");
+  for (let i = 0; i < "ZZ today".length; i++) terminal.input("\x1b[D");
+  assert.match(rendered(), /› review/);
+  assert.doesNotMatch(rendered(), /Write docs/);
+  terminal.input("\t");
+  assert.equal(editor.getText(), "Keep this line\nPlease use /skills review today");
+  assert.doesNotMatch(rendered(), /Select skill/);
+  terminal.input("!");
+  terminal.input("\r");
+  assert.deepEqual(events, ["Keep this line\nPlease use /skills review! today"]);
+});
+
+test("skill completion dismisses without clearing a draft and ignores unrelated tokens", (t: TestContext): void => {
+  const { screen, terminal, events, rendered } = inputWindow(t);
+  const { editor } = screen.composer;
+  for (const draft of ["src/skills", "/skills-extra", "/skill docs request", "See /skill/notes"]) {
+    editor.setText(draft);
+    assert.doesNotMatch(rendered(), /Select skill/);
+  }
+  editor.setText("Use /skill missing");
+  assert.match(rendered(), /No matches/);
+  terminal.input("\t");
+  assert.equal(editor.getText(), "Use /skill missing");
+  editor.setText("Use /skill ");
+  assert.match(rendered(), /Select skill/);
+  terminal.input("\x1b");
+  assert.doesNotMatch(rendered(), /Select skill/);
+  assert.equal(editor.getText(), "Use /skill ");
+  terminal.input("d");
+  terminal.input("\t");
+  assert.equal(editor.getText(), "Use /skill docs ");
+  assert.deepEqual(events, []);
+});
+
+test("command completion hands off to skill names and the standalone picker also accepts Tab", (t: TestContext): void => {
+  const { screen, terminal, submit, events, rendered } = inputWindow(t);
+  const { editor } = screen.composer;
+  editor.setText("/sk");
+  terminal.input("\t");
+  assert.equal(editor.getText(), "/skill");
+  assert.match(rendered(), /Select skill/);
+  terminal.input(" ");
+  terminal.input("r");
+  terminal.input("\t");
+  assert.equal(editor.getText(), "/skill review ");
+  submit("/skills");
+  terminal.input("\x1b[B");
+  terminal.input("\t");
+  assert.equal(editor.getText(), "/skill docs ");
   assert.deepEqual(events, []);
 });

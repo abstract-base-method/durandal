@@ -10,7 +10,8 @@ const { accent, clean, dim } = style;
 export function statusRows(screen: Screen, width: number, limit: number): string[] {
   if (screen.transcript.selected)
     return [dim("  ↑↓ inspect tools · PgUp/PgDn scroll · Esc return")];
-  if (screen.picker) return screen.picker.render(limit, Boolean(screen.turn));
+  const picker = screen.visiblePicker;
+  if (picker) return picker.render(limit, Boolean(screen.turn));
   if (screen.files.active) return screen.files.render(limit);
   if (screen.commands.selected) return screen.commands.render(limit);
   if (screen.turn) {

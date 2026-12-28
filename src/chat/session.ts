@@ -33,6 +33,7 @@ export interface Chat {
   agents(selected: string): Promise<AgentView>;
   readonly questions: Questions;
   readonly permissions: Approvals;
+  readonly skills: ReadonlyMap<string, string>;
   readonly catalog: readonly string[];
   readonly model: string | undefined;
   readonly decisionModel: string | undefined;

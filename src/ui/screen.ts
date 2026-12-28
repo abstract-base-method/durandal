@@ -7,6 +7,7 @@ import { Composer } from "./composer.ts";
 import { FileCompletion } from "./file-completion.ts";
 import { headerRows } from "./header.ts";
 import { Picker } from "./picker.ts";
+import type { SkillCompletion } from "./skill-completion.ts";
 import { statusRows } from "./status.ts";
 import { style } from "./style.ts";
 import { Transcript } from "./transcript.ts";
@@ -21,6 +22,7 @@ export class Screen {
   readonly scroll = this.transcript.scroll;
   readonly composer: Composer;
   readonly files: FileCompletion;
+  skillCompletion: SkillCompletion | undefined;
   private filePickerVisible = false;
   private session: string;
   private title = "";
@@ -133,6 +135,10 @@ export class Screen {
     this.tui.requestRender();
   };
 
+  get visiblePicker(): Picker | undefined {
+    return this.picker ?? this.skillCompletion?.picker;
+  }
+
   get canSelectFile(): boolean {
     return this.filePickerVisible && this.files.selected !== undefined;
   }
@@ -179,10 +185,10 @@ export class Screen {
     this.filePickerVisible = false;
     if (overlay) return [];
     const filtering =
-      this.picker?.options.kind ??
+      this.visiblePicker?.options.kind ??
       (this.files.active ? "file" : this.commands.selected ? "command" : undefined);
     const rows = this.composer.render(width, height, filtering);
-    const limit = Math.max(0, height - rows.length - (this.help ? 3 : 4));
+    const limit = Math.max(0, height - rows.length - (this.help ? 2 : 4));
     this.filePickerVisible = filtering === "file" && limit > 0 && !this.transcript.selected;
     const status = statusRows(this, Math.max(1, width - 4), Math.max(1, limit)).slice(0, limit);
     return [...status, ...rows].map((row: string): string => truncateToWidth(row, width));

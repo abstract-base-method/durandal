@@ -29,6 +29,7 @@ npm install -g https://github.com/abstract-base-method/durandal/releases/latest/
 ## Work in a chat
 
 - **Reference a file.** Type `$` and part of its name, then press **Tab** to insert the path.
+- **Use a [skill](docs/commands.md#agent-skills).** Type `/skills` and press **Tab** to complete a name, or request one directly, e.g. `/skill code-review Check the latest changes`.
 - **Delegate tasks.** Ask agents to work in parallel. Open `/agents` to follow their chats.
 - **Set a goal.** Use `/goal <request>` to keep working until a reviewer confirms completion or reports a blocker.
 - **Review tool calls.** Press **Ctrl+O** to inspect calls. Use `/permissions` to change access for this session.

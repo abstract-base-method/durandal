@@ -1,5 +1,6 @@
 import type { Editor } from "@earendil-works/pi-tui";
 import { rank, scanFiles } from "./file-matches.ts";
+import { replaceAtCursor } from "./replace-at-cursor.ts";
 import { style } from "./style.ts";
 
 interface Reference {
@@ -13,8 +14,6 @@ type Scan =
   | { state: "loading"; controller: AbortController }
   | { state: "ready"; paths: string[] }
   | { state: "failed" };
-
-const graphemes = new Intl.Segmenter();
 
 function referenceAtCursor(editor: Editor): Reference | undefined {
   const { line, col } = editor.getCursor();
@@ -98,12 +97,7 @@ export class FileCompletion {
     this.clear();
     this.replacing = true;
     try {
-      // Use editor operations to keep the caret and surrounding draft in place.
-      const before = Array.from(graphemes.segment(reference.prefix)).length;
-      const after = Array.from(graphemes.segment(reference.suffix)).length;
-      for (let i = 0; i < before; i++) editor.handleInput("\x7f");
-      for (let i = 0; i < after; i++) editor.handleInput("\x1b[3~");
-      editor.insertTextAtCursor(path);
+      replaceAtCursor(editor, reference.prefix, reference.suffix, path);
       this.dismissed = referenceAtCursor(editor);
     } finally {
       this.replacing = false;

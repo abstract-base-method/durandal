@@ -34,6 +34,9 @@ export async function openChat(
     permissions: runtime.permissions,
     decisionSelection: runtime.decision,
     questions: runtime.questions,
+    get skills(): ReadonlyMap<string, string> {
+      return runtime.skills;
+    },
     get catalog(): string[] {
       return selection.names;
     },
