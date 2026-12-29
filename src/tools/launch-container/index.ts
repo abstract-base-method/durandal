@@ -8,6 +8,7 @@ import {
   workdir,
   workdirArgs,
 } from "../core/container/index.ts";
+import { serviceName } from "../web/search/service-inspect.ts";
 
 const port = int({ minimum: 1, maximum: 65535 });
 const schema = obj({
@@ -37,7 +38,9 @@ export const launchContainer = containerTool({
     ports,
     removeOnExit,
   }: Static<typeof schema>): ContainerCommand {
+    if (name === serviceName) throw new Error("Container name reserved for managed SearXNG.");
     const options = ["--detach", "--interactive", "--quiet"];
+    if (/^(?:sha256:)?[a-f0-9]{64}$/.test(image)) options.push("--pull=never");
     if (name) options.push("--name", name);
     options.push(...workdirArgs(workdir));
     if (removeOnExit) options.push("--rm");

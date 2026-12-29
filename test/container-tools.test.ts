@@ -6,13 +6,13 @@ import { setTimeout } from "node:timers/promises";
 import type { ToolHookCall } from "@earendil-works/pi-durable";
 import type { Line } from "../src/chat/line.ts";
 import { parsePolicy } from "../src/cli/parse-policy.ts";
-import { containerFixture } from "./container-fixture.ts";
+import { containerFixture, sandboxId } from "./container-fixture.ts";
 import { temporaryProject } from "./temporary-project.ts";
 import { toolFixture } from "./tool-fixture.ts";
 
 const allowed = { permissions: parsePolicy("allow-all"), discoverTools: true };
 
-test("all container tools require approval by default", async (t: TestContext): Promise<void> => {
+test("default policy asks for all containers and external operations", async (t: TestContext): Promise<void> => {
   const runtime = await containerFixture(t);
   await runtime.install("docker");
   const project = await temporaryProject(t);
@@ -23,7 +23,9 @@ test("all container tools require approval by default", async (t: TestContext): 
     return "deny";
   };
   const container = "sandbox";
-  await invoke("list_containers", {});
+  assert.match(await invoke("list_containers", {}), /No containers launched/);
+  assert.match(await invoke("list_containers", { all: false }), /No containers launched/);
+  await invoke("list_containers", { all: true });
   await invoke("launch_container", { image: "busybox" });
   await invoke("exec_container", { container, command: "true" });
   await invoke("copy_to_container", { container, target: "/report", path: "report" });
@@ -37,7 +39,7 @@ test("all container tools require approval by default", async (t: TestContext): 
     "extract_container_files",
     "stop_container",
   ]);
-  assert.deepEqual(await runtime.calls(), [["docker", "info"]]);
+  assert.deepEqual(await runtime.calls(false), [["docker", "info"]]);
 });
 
 test("container tools share one working runtime and pass shell text only inside the container", async (t: TestContext): Promise<void> => {
@@ -66,23 +68,18 @@ test("container tools share one working runtime and pass shell text only inside 
   assert.match(result, /code 0/);
   assert.match(result, /stdout text/);
   assert.match(result, /stderr text/);
-  assert.match(await invoke("stop_container", { container }), /sandbox/);
-  assert.deepEqual(await runtime.calls(), [
+  assert.match(await invoke("stop_container", { container }), /abc123/);
+  assert.deepEqual(await runtime.calls(false), [
     ["docker", "info"],
     ["podman", "info"],
-    [
-      "podman",
-      "ps",
-      "--all",
-      "--format",
-      "table {{.ID}}\t{{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}",
-    ],
+    ["podman", "ps", "--format", "table {{.ID}}\t{{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}"],
     [
       "podman",
       "run",
       "--detach",
       "--interactive",
       "--quiet",
+      "--pull=never",
       "--name",
       container,
       "--workdir",
@@ -95,12 +92,12 @@ test("container tools share one working runtime and pass shell text only inside 
       "--entrypoint",
       "/bin/sh",
       "--",
-      "registry.example:5000/dev:latest",
+      "a".repeat(64),
       "-c",
       "exec sleep 120",
     ],
-    ["podman", "exec", "--workdir", "/src", "--", container, "/bin/sh", "-c", command],
-    ["podman", "stop", "--", container],
+    ["podman", "exec", "--workdir", "/src", "--", sandboxId, "/bin/sh", "-c", command],
+    ["podman", "stop", "--", sandboxId],
   ]);
 });
 
@@ -122,23 +119,33 @@ test("Docker takes precedence, supports image defaults and literal argv, and nev
   assert.ok(last?.role === "tool" && last.status === "error");
   assert.match(last.text, /code 27/);
   assert.match(last.text, /stderr text/);
-  assert.deepEqual(await runtime.calls(), [
+  assert.deepEqual(await runtime.calls(false), [
     ["docker", "info"],
-    ["docker", "run", "--detach", "--interactive", "--quiet", "--", "busybox"],
     [
       "docker",
       "run",
       "--detach",
       "--interactive",
       "--quiet",
+      "--pull=never",
+      "--",
+      `sha256:${"a".repeat(64)}`,
+    ],
+    [
+      "docker",
+      "run",
+      "--detach",
+      "--interactive",
+      "--quiet",
+      "--pull=never",
       "--entrypoint",
       "sleep",
       "--",
-      "busybox",
+      `sha256:${"a".repeat(64)}`,
       "30",
     ],
-    ["docker", "exec", "--", container, ...argv],
-    ["docker", "exec", "--", container, "/bin/sh", "-c", "fail"],
+    ["docker", "exec", "--", sandboxId, ...argv],
+    ["docker", "exec", "--", sandboxId, "/bin/sh", "-c", "fail"],
   ]);
 });
 
@@ -151,11 +158,11 @@ test("offline runtimes leave tools unregistered until a new boot", async (t: Tes
   await runtime.install("podman");
   assert.match(await invoke("list_containers", {}), /list_containers is not available/);
   const podman = await toolFixture(t, allowed);
-  assert.match(await podman.invoke("list_containers", {}), /podman ps/);
+  assert.match(await podman.invoke("list_containers", { all: true }), /podman ps/);
   await runtime.install("docker");
   const other = await toolFixture(t, allowed);
-  assert.match(await other.invoke("list_containers", {}), /docker ps/);
-  assert.match(await podman.invoke("list_containers", {}), /podman ps/);
+  assert.match(await other.invoke("list_containers", { all: true }), /docker ps/);
+  assert.match(await podman.invoke("list_containers", { all: true }), /podman ps/);
 });
 
 test("a stalled probe falls back, but aborting startup stops discovery", {
@@ -174,7 +181,7 @@ test("a stalled probe falls back, but aborting startup stops discovery", {
   await opening;
   assert.deepEqual(await runtime.calls(), [["docker", "info"]]);
   const { invoke } = await toolFixture(t, allowed);
-  assert.match(await invoke("list_containers", {}), /podman ps/);
+  assert.match(await invoke("list_containers", { all: true }), /podman ps/);
 });
 
 test("boot skips fully denied platforms and registers only permitted tools", async (t: TestContext): Promise<void> => {
@@ -203,7 +210,7 @@ test("boot skips fully denied platforms and registers only permitted tools", asy
   assert.deepEqual(await runtime.calls(), [["docker", "info"]]);
   const args = { container: "x", command: "true" };
   assert.match(await invoke("exec_container", args), /exec_container is not available/);
-  assert.match(await invoke("list_containers", {}), /docker ps/);
+  assert.match(await invoke("list_containers", { all: true }), /docker ps/);
   chat.permissions.setMode("allow-all");
   assert.match(await invoke("exec_container", args), /docker exec/);
   chat.permissions.setMode("by-tool");
@@ -250,7 +257,7 @@ test("invalid arguments cannot introduce flags, extra mounts or host commands", 
       /Validation failed|nonempty/,
     );
   }
-  assert.deepEqual(await runtime.calls(), [["docker", "info"]]);
+  assert.deepEqual(await runtime.calls(false), [["docker", "info"]]);
 });
 
 test("approvals see edited copy arguments and block changes while waiting", async (t: TestContext): Promise<void> => {
@@ -279,15 +286,23 @@ test("approvals see edited copy arguments and block changes while waiting", asyn
   };
   const upload = { container: "a", path: "local", target: "/file" };
   assert.match(await invoke("copy_to_container", upload), /Permission denied/);
-  assert.deepEqual(prompts[0]?.arguments, { ...edited, path: join(project, "new") });
+  assert.deepEqual(prompts[0]?.arguments, {
+    ...edited,
+    authorizationDetails: { container: "d".repeat(64) },
+    path: join(project, "new"),
+  });
   const args = { container: "a", source: "/file", path: "out" };
   assert.match(await invoke("extract_container_files", args), /Permission denied/);
-  assert.deepEqual(prompts[1]?.arguments, { ...args, path: join(project, "out") });
+  assert.deepEqual(prompts[1]?.arguments, {
+    ...args,
+    authorizationDetails: { container: sandboxId },
+    path: join(project, "out"),
+  });
   assert.match(
     await invoke("exec_container", { container: "a", command: "true" }),
     /Permission denied/,
   );
-  assert.deepEqual(await runtime.calls(), [["docker", "info"]]);
+  assert.deepEqual(await runtime.calls(false), [["docker", "info"]]);
 });
 
 test("container command output stays bounded and a timeout or cancellation terminates the CLI", {
@@ -304,7 +319,165 @@ test("container command output stays bounded and a timeout or cancellation termi
   const timeout = await invoke("exec_container", { ...args, timeoutSeconds: 1 });
   assert.match(timeout, /timed out after 1s/);
   const interrupted = assert.rejects(invoke("exec_container", args), /interrupted/);
-  while ((await runtime.calls()).length < 4) await setTimeout(10);
+  while ((await runtime.calls(false)).length < 4) await setTimeout(10);
   await chat.abort();
   await interrupted;
+});
+
+test("session grants follow container IDs across aliases but never replacements or other launches", async (t: TestContext): Promise<void> => {
+  const runtime = await containerFixture(t);
+  await runtime.install("docker");
+  const { chat, invoke } = await toolFixture(t, { discoverTools: true });
+  const prompts: string[] = [];
+  const approve: NonNullable<typeof chat.permissions.prompt> = async (
+    call,
+    _signal,
+    _agent,
+    _base,
+    scope,
+  ) => {
+    prompts.push(`${call.name} ${scope ?? "tool"}`);
+    return call.name === "stop_container" ? "once" : "session-tool";
+  };
+  chat.permissions.prompt = approve;
+  const exec = (container: string): Promise<string> =>
+    invoke("exec_container", { container, command: "true" });
+  await invoke("launch_container", { image: "alpine", name: "sandbox" });
+  await invoke("launch_container", { image: "alpine", name: "other" });
+  assert.match(await exec("sandbox"), /docker exec/);
+  assert.match(await exec("abc123"), /docker exec/);
+  assert.match(await exec("other"), /docker exec/);
+  assert.match(await invoke("stop_container", { container: "sandbox" }), /docker stop/);
+  await runtime.install("docker", "replaced");
+  assert.match(await exec("sandbox"), /Permission denied/);
+  assert.deepEqual(prompts, [
+    "launch_container image",
+    "exec_container container",
+    "exec_container container",
+    "exec_container once",
+  ]);
+  await chat.newSession();
+  assert.match(await exec("abc123"), /Permission denied/);
+  assert.match(await invoke("stop_container", { container: "abc123" }), /docker stop/);
+  assert.deepEqual(prompts.slice(-2), ["exec_container once", "stop_container tool"]);
+});
+
+test("first-pull grants bind to the launched image and moved tags require approval", async (t: TestContext): Promise<void> => {
+  const runtime = await containerFixture(t);
+  await runtime.install("docker", "missing");
+  const { chat, invoke } = await toolFixture(t, { discoverTools: true });
+  const prompts: string[] = [];
+  chat.permissions.prompt = async (call: ToolHookCall): Promise<"session-tool"> => {
+    prompts.push(call.name);
+    return "session-tool";
+  };
+  const launch = (): Promise<string> => invoke("launch_container", { image: "alpine:latest" });
+  assert.match(await launch(), /docker run/);
+  await runtime.install("docker");
+  assert.match(await launch(), /docker run/);
+  assert.deepEqual(prompts, ["launch_container"]);
+  await runtime.install("docker", "retagged");
+  assert.match(await launch(), /docker run/);
+  assert.deepEqual(prompts, ["launch_container", "launch_container"]);
+});
+
+test("managed search cannot be targeted through names or IDs even under allow-all", async (t: TestContext): Promise<void> => {
+  const runtime = await containerFixture(t);
+  await runtime.install("podman");
+  const { invoke } = await toolFixture(t, allowed);
+  const container = "012345abcdef";
+  assert.match(
+    await invoke("launch_container", { image: "alpine", name: "durandal-searxng" }),
+    /reserved/,
+  );
+  assert.match(await invoke("exec_container", { container, command: "true" }), /Permission denied/);
+  assert.match(
+    await invoke("stop_container", { container: "durandal-searxng" }),
+    /Permission denied/,
+  );
+  assert.match(
+    await invoke("copy_to_container", { container, path: "report", target: "/file" }),
+    /Permission denied/,
+  );
+  assert.match(
+    await invoke("extract_container_files", { container, path: "report", source: "/file" }),
+    /Permission denied/,
+  );
+  assert.deepEqual(await runtime.calls(false), [["podman", "info"]]);
+});
+
+test("explicit ask overrides automatic defaults and one-time execution stays pinned during approval", async (t: TestContext): Promise<void> => {
+  const runtime = await containerFixture(t);
+  await runtime.install("docker");
+  const { chat, invoke } = await toolFixture(t, {
+    discoverTools: true,
+    permissions: parsePolicy(undefined, ["list_containers=ask", "stop_container=ask"]),
+  });
+  const prompts: string[] = [];
+  chat.permissions.prompt = async (call: ToolHookCall): Promise<"once"> => {
+    prompts.push(call.name);
+    if (call.name === "exec_container") await runtime.install("docker", "replaced");
+    return "once";
+  };
+  await invoke("list_containers", {});
+  assert.match(
+    await invoke("exec_container", { container: "sandbox", command: "true" }),
+    /docker exec/,
+  );
+  assert.deepEqual((await runtime.calls()).at(-1), [
+    "docker",
+    "exec",
+    "--",
+    sandboxId,
+    "/bin/sh",
+    "-c",
+    "true",
+  ]);
+  await invoke("launch_container", { image: "alpine" });
+  await invoke("stop_container", { container: sandboxId });
+  assert.deepEqual(prompts, [
+    "list_containers",
+    "exec_container",
+    "launch_container",
+    "stop_container",
+  ]);
+});
+
+test("list_containers selects ownership and status independently and shares runtime approval across statuses", async (t: TestContext): Promise<void> => {
+  const runtime = await containerFixture(t);
+  await runtime.install("docker");
+  const { chat, invoke } = await toolFixture(t, { discoverTools: true });
+  const prompts: string[] = [];
+  chat.permissions.prompt = async (call: ToolHookCall): Promise<"once" | "session-tool"> => {
+    prompts.push(call.name);
+    return call.name === "list_containers" ? "session-tool" : "once";
+  };
+  for (const name of ["sandbox", "other"])
+    await invoke("launch_container", { name, image: "alpine" });
+  const running = await invoke("list_containers", {});
+  assert.match(running, /sandbox/);
+  assert.doesNotMatch(running, /other|external|archived/);
+  const owned = await invoke("list_containers", { included_stopped: true });
+  assert.match(owned, /sandbox/);
+  assert.match(owned, /other/);
+  assert.doesNotMatch(owned, /external|archived/);
+  assert.deepEqual(prompts, ["launch_container", "launch_container"]);
+  const active = await invoke("list_containers", { all: true });
+  assert.match(active, /sandbox/);
+  assert.match(active, /external/);
+  assert.doesNotMatch(active, /other|archived/);
+  const everything = await invoke("list_containers", { all: true, included_stopped: true });
+  for (const name of ["sandbox", "other", "external", "archived"])
+    assert.ok(everything.includes(name));
+  assert.deepEqual(prompts, ["launch_container", "launch_container", "list_containers"]);
+  await chat.newSession();
+  assert.match(
+    await invoke("list_containers", { included_stopped: true }),
+    /No containers launched/,
+  );
+  chat.permissions.prompt = async (): Promise<"deny"> => "deny";
+  assert.match(
+    await invoke("list_containers", { all: true, included_stopped: true }),
+    /Permission denied/,
+  );
 });

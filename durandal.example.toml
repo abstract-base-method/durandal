@@ -76,11 +76,13 @@
 # subagent = "allow"
 # web_search = "ask"
 # web_get = "ask"
+## Omit this override to list this session’s containers without asking.
 # list_containers = "ask"
 # launch_container = "ask"
 # exec_container = "ask"
 # copy_to_container = "ask"
 # extract_container_files = "ask"
+## Omit this override to stop containers launched in this session without asking.
 # stop_container = "ask"
 
 ## Omit searxngUrl to use a pinned, shared Docker or Podman container when search is authorized.

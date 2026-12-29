@@ -53,6 +53,7 @@ export { cleanSearch } from "./web/search/container.ts";
 export type { ManagedSearchLaunch };
 
 export interface ToolCatalog {
+  readonly containers?: ContainerRuntime["instances"];
   readonly registrations: readonly ToolRegistration[];
   readonly approvalDetails: ReadonlyMap<string, JsonObject>;
 }
@@ -194,7 +195,7 @@ export async function discoverTools({
       }),
     );
   }
-  return { registrations, approvalDetails };
+  return { registrations, approvalDetails, containers: runtime.instances };
 }
 
 const discoveryNames = new Set([search.name, list.name, "use"]);

@@ -13,7 +13,10 @@ export async function gitIgnored(
     signal,
     `${names.join("\0")}\0`,
   );
-  if (result.ok) return new Set(result.stdout.split("\0"));
+  if (result.ok)
+    return new Set(
+      result.stdout.split("\0").map((name: string): string => name.replace(/\/$/, "")),
+    );
   if (result.error.code === "ENOENT" || result.error.code === 128) return undefined;
   throw result.error;
 }

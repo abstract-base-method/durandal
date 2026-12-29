@@ -16,12 +16,19 @@ export const toolRules = [
 ] as const;
 
 export type Rule = (typeof toolRules)[number];
-type ToolPolicy = { mode: "by-tool"; rules: ReadonlyMap<string, Rule> };
+type ToolPolicy = {
+  mode: "by-tool";
+  rules: ReadonlyMap<string, Rule>;
+  containerDefaults?: ReadonlySet<string>;
+};
 export type Policy = { mode: (typeof blanketModes)[number] } | ToolPolicy;
 
-export function defaultPolicy(): ToolPolicy {
+export function defaultPolicy(overrides: ReadonlyMap<string, Rule> = new Map()): ToolPolicy {
   return {
     mode: "by-tool",
+    containerDefaults: new Set(
+      ["list_containers", "stop_container"].filter((name: string): boolean => !overrides.has(name)),
+    ),
     rules: new Map<string, Rule>([
       ["read_file", "allow-from-base"],
       ["write_file", "allow-from-base"],
@@ -44,11 +51,12 @@ export function defaultPolicy(): ToolPolicy {
       ["copy_to_container", "ask"],
       ["extract_container_files", "ask"],
       ["stop_container", "ask"],
+      ...overrides,
     ]),
   };
 }
 
-export function policyRule(policy: Policy, name: string): Rule {
+export function policyRule(policy: Policy, name: string, automatic: boolean = false): Rule {
   switch (policy.mode) {
     case "intelligent":
     case "allow-all":
@@ -58,6 +66,7 @@ export function policyRule(policy: Policy, name: string): Rule {
     case "deny-all":
       return "deny";
     case "by-tool":
+      if (automatic && policy.containerDefaults?.has(name)) return "allow";
       return policy.rules.get(name) ?? "ask";
   }
 }

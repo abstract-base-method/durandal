@@ -1,3 +1,4 @@
+import type { SessionScope } from "@durandal/hooks/approvals";
 import type { Approval } from "@durandal/hooks/decision";
 import type { ToolHookCall } from "@earendil-works/pi-durable";
 import {
@@ -16,7 +17,7 @@ const { bold, clean, dim } = style;
 type Scope = Extract<Approval, "session-path" | "allow-from-base" | "session-tool">;
 type Choice = { label: string; decision: Exclude<Approval, Scope> | "session" };
 
-const choices: readonly Choice[] = [
+const allChoices: readonly Choice[] = [
   { label: "allow this time", decision: "once" },
   { label: "allow for this session", decision: "session" },
   { label: "deny", decision: "deny" },
@@ -30,6 +31,7 @@ export async function requestApproval(
   agent: string = "root",
   base?: string,
   status?: TerminalStatus,
+  session?: SessionScope,
 ): Promise<Approval> {
   if (signal?.aborted) return "deny";
   const answer = Promise.withResolvers<Approval>();
@@ -37,8 +39,14 @@ export async function requestApproval(
   const { path, ...details } = call.arguments;
   const hasPath = typeof path === "string";
   const scopes: { decision: Scope; label: string }[] = [];
+  const choices =
+    session === "once"
+      ? allChoices.filter(
+          (choice: Choice): boolean => choice.decision === "once" || choice.decision === "deny",
+        )
+      : allChoices;
   const transfer = call.name === "copy_to_container" || call.name === "extract_container_files";
-  if (hasPath && !transfer) {
+  if (hasPath && !transfer && !session) {
     scopes.push({ decision: "session-path", label: "only this path" });
     if (base)
       scopes.push({
@@ -46,10 +54,17 @@ export async function requestApproval(
         label: `within ${clean(escapeTerminalText(base))}`,
       });
   }
-  scopes.push({
-    decision: "session-tool",
-    label: transfer ? "all containers and paths" : hasPath ? "all paths" : "all calls",
-  });
+  if (session !== "once")
+    scopes.push({
+      decision: "session-tool",
+      label: session
+        ? `only this ${session}`
+        : transfer
+          ? "all containers and paths"
+          : hasPath
+            ? "all paths"
+            : "all calls",
+    });
   let scopeIndex = 0;
   let selected = choices.findIndex((choice: Choice): boolean => choice.decision === "deny");
   let offset = 0;

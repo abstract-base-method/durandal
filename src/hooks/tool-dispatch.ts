@@ -91,7 +91,12 @@ export class ToolDispatch {
       // Pi validated the arguments and recorded intent before reaching this boundary.
       // Check again after timeline I/O and immediately before tool code can run.
       await this.validate(tool.name, approved.decision, ctx);
-      return tool.execute(args, api, ctx);
+      const release = approved.decision.trackLaunch?.();
+      try {
+        return await tool.execute(args, api, ctx);
+      } finally {
+        release?.();
+      }
     };
     return { ...tool, execute };
   }

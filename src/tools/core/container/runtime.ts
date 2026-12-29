@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import type { ToolExecutionApi } from "@earendil-works/pi-durable";
 import type { ToolContext } from "../tool.ts";
+import { ContainerInstances } from "./instances.ts";
 
 const engines = ["docker", "podman"] as const;
 type Engine = (typeof engines)[number];
@@ -60,6 +61,7 @@ async function invoke(
 }
 
 export class ContainerRuntime {
+  readonly instances = new ContainerInstances(this);
   private readonly engine: Engine;
 
   private constructor(engine: Engine) {
@@ -114,7 +116,13 @@ export class ContainerRuntime {
     const signal =
       timeout && abortSignal ? AbortSignal.any([abortSignal, timeout]) : (timeout ?? abortSignal);
     try {
-      await invoke(this.engine, command, signal, api.output, api.output);
+      let stdout = "";
+      const output = (chunk: string): void => {
+        if (action === "run" && stdout.length < 8192) stdout += chunk;
+        api.output(chunk);
+      };
+      await invoke(this.engine, command, signal, output, api.output);
+      if (action === "run") await this.instances.record(api.taskId, stdout.trim(), signal);
     } catch (error) {
       abortSignal?.throwIfAborted();
       if (timeout?.aborted)

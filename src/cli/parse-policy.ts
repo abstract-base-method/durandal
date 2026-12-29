@@ -30,6 +30,6 @@ export function parsePolicy(
     rules.set(name, rule);
   }
   // Explicit by-tool policies keep asking for every unlisted tool.
-  const base = mode === undefined ? defaultPolicy().rules : [];
-  return { mode: "by-tool", rules: new Map([...base, ...Object.entries(defaults), ...rules]) };
+  const overrides = new Map([...Object.entries(defaults), ...rules]);
+  return mode === undefined ? defaultPolicy(overrides) : { mode: "by-tool", rules: overrides };
 }

@@ -5,6 +5,7 @@ import { copyJson } from "@earendil-works/chord/json";
 import type { HookApi, JsonObject, ToolHookCall } from "@earendil-works/pi-durable";
 import type { Approvals } from "./approvals.ts";
 import { canonicalPath } from "./canonical-path.ts";
+import { type Containers, containerAccess } from "./container-access.ts";
 import type { Approval } from "./decision.ts";
 import { blanketModes, defaultPolicy, type Policy, permissionModes, policyRule } from "./policy.ts";
 import { SessionGrants, type Target } from "./session-grants.ts";
@@ -14,6 +15,7 @@ export type PermissionDecision =
   | {
       kind: "allow";
       arguments: JsonObject;
+      trackLaunch?: () => () => void;
       pathsChanged(): Promise<boolean>;
       isCurrent(): boolean;
       basis: "policy" | "session" | "once" | "intelligent";
@@ -27,6 +29,7 @@ export class Permissions implements Approvals {
   private grants = new SessionGrants();
   private policyRevision = 0;
   private readonly pending = new Map<string, Promise<void>>();
+  containers?: Containers;
   prompt: Approvals["prompt"];
   onApproval?: (call: ToolHookCall, waiting: boolean) => void;
   review?: (call: ToolHookCall, api: HookApi, ctx: Context) => Promise<ReviewDecision>;
@@ -60,6 +63,7 @@ export class Permissions implements Approvals {
   }
 
   resetSession(): void {
+    this.containers?.reset();
     this.grants = new SessionGrants();
     if (this.policy !== this.initial) this.policyRevision += 1;
     this.policy = this.initial;
@@ -108,16 +112,23 @@ export class Permissions implements Approvals {
     const args = copyJson(call.arguments);
     if (!args || typeof args !== "object" || Array.isArray(args)) return blocked;
     if (displayArguments && Object.hasOwn(args, "authorizationDetails")) return blocked;
+    const access = await containerAccess(this.containers, name, args, ctx.abortSignal);
+    const { scope } = access;
+    const instance = scope === "image" || scope === "container" ? access.id : undefined;
     const { path } = args;
     const transfer = name === "copy_to_container" || name === "extract_container_files";
     const target = await this.target(path, !transfer);
+    const decide = (): "allow" | "deny" | "ask" =>
+      this.grants.decide(name, target, policyRule(this.policy, name, access.automatic), instance);
     const effectiveArguments = (): JsonObject =>
       target.kind === "none" ? args : { ...args, path: target.path };
     const promptedArguments = (): JsonObject => {
       const result = structuredClone(effectiveArguments());
-      if (displayArguments) result["authorizationDetails"] = structuredClone(displayArguments);
+      const details = access.pinned ?? displayArguments;
+      if (details) result["authorizationDetails"] = structuredClone(details);
       return result;
     };
+    let trackLaunch: (() => () => void) | undefined;
     const allowed = (
       basis: "policy" | "session" | "once" | "intelligent",
       policySnapshot: Policy = this.policy,
@@ -125,8 +136,9 @@ export class Permissions implements Approvals {
       reviewIsCurrent: () => boolean = (): boolean => true,
     ): PermissionDecision => ({
       kind: "allow",
+      ...(trackLaunch && { trackLaunch }),
       pathsChanged,
-      arguments: effectiveArguments(),
+      arguments: { ...effectiveArguments(), ...access.pinned },
       isCurrent: (): boolean =>
         this.policy === policySnapshot && this.policyRevision === revision && reviewIsCurrent(),
       basis,
@@ -146,10 +158,10 @@ export class Permissions implements Approvals {
     // Overlapping agents share grants. Re-evaluate the policy after every prompt.
     for (;;) {
       ctx.abortSignal?.throwIfAborted();
-      const decision = this.grants.decide(name, target, policyRule(this.policy, name));
+      const decision = decide();
       if (decision === "deny") return blocked;
       if (decision === "allow")
-        return allowed(this.grants.explicitlyAllows(name, target) ? "session" : "policy");
+        return allowed(this.grants.explicitlyAllows(name, target, instance) ? "session" : "policy");
       if (
         (name === "read_file" || name === "read_content") &&
         target.kind !== "none" &&
@@ -178,10 +190,12 @@ export class Permissions implements Approvals {
         ctx.abortSignal?.throwIfAborted();
         if (await pathsChanged()) return blocked;
         ctx.abortSignal?.throwIfAborted();
-        const decision = this.grants.decide(name, target, policyRule(this.policy, name));
+        const decision = decide();
         if (decision === "deny") return blocked;
         if (decision === "allow")
-          return allowed(this.grants.explicitlyAllows(name, target) ? "session" : "policy");
+          return allowed(
+            this.grants.explicitlyAllows(name, target, instance) ? "session" : "policy",
+          );
         // A verdict applies only to this call under the policy that requested it.
         if (
           review.kind === "allow" &&
@@ -199,16 +213,29 @@ export class Permissions implements Approvals {
             ctx.abortSignal,
             api.conversationId,
             target.kind === "local" && target.pathGrants ? this.base : undefined,
+            scope,
           ),
       );
       ctx.abortSignal?.throwIfAborted();
-      if (!choice) return blocked;
+      if (!choice || (scope === "once" && choice !== "once")) return blocked;
       // A symlink or the session policy may have changed while awaiting approval.
       if (choice !== "deny" && choice !== "deny-session") {
         if (await pathsChanged()) return blocked;
         ctx.abortSignal?.throwIfAborted();
       }
       if (choice !== "deny-session" && policyRule(this.policy, name) === "deny") return blocked;
+      if (choice === "session-tool" && scope) {
+        const grants = this.grants;
+        const containers = this.containers;
+        if (instance) grants.grantInstance(name, instance);
+        else if (scope === "image" && containers)
+          trackLaunch = (): (() => void) =>
+            containers.grantOnLaunch(api.taskId, (id: string): void =>
+              grants.grantInstance(name, id),
+            );
+        else return blocked;
+        return allowed("session", policy, revision);
+      }
       const approved = this.grants.approve(name, target, choice);
       if (choice === "deny-session") this.changed?.();
       return approved ? allowed(choice === "once" ? "once" : "session", policy, revision) : blocked;

@@ -4,7 +4,7 @@ Use permissions to control which tools can run. Use hooks to inspect or change m
 
 ## Configure tool access
 
-By default, Durandal allows `read_file`, `write_file`, `read_content`, `write_content`, `list_directory`, `search_directory` and `create_directory` when the resolved path is inside the launch directory. It allows `get_time`, `start_timer`, `list_timers`, `stop_timer`, `question` and `subagent` without a separate approval. External paths, web access and all container tools require approval.
+By default, Durandal allows `read_file`, `write_file`, `read_content`, `write_content`, `list_directory`, `search_directory` and `create_directory` when the resolved path is inside the launch directory. It allows `get_time`, `start_timer`, `list_timers`, `stop_timer`, `question` and `subagent` without a separate approval. It also allows listing and stopping containers launched by this session. Listing containers across the runtime with `all: true` requires approval. A session grant covers both running-only listings and listings that include stopped containers. Other container operations, external paths and web access require approval.
 
 To override individual defaults, add a `[tools]` table to your [configuration](setup.md#configure-durandal) or use `--tool`. The `web_search` authorization covers the managed [SearXNG service](tools.md#search), including startup. The `launch_container` rule governs separate container launch calls.
 
@@ -58,7 +58,9 @@ Durandal exits with an error if the provider has no available decision model, a 
 
 ## Session grants
 
-The approval dialog shows the requesting agent and the arguments the tool would receive. Choose **allow this time** for a single call or **allow for this session** to reuse the decision. For ordinary calls with a `path`, press **Tab** to select the exact path, the launch directory and its contents, or all paths. Container transfers offer only one-time or tool-wide session grants because a container name can later refer to a different container.
+The approval dialog shows the requesting agent and the arguments the tool would receive. Choose **allow this time** for a single call or **allow for this session** to reuse the decision. For ordinary calls with a `path`, press **Tab** to select the exact path, the launch directory and its contents, or all paths. Container transfers offer one-time or tool-wide session grants across all containers and paths.
+
+A session grant for `launch_container` covers one image ID. If a tag moves to a new image, Durandal asks again. For an image pulled on first launch, Durandal records the image ID from the launched container when available. A session grant for `exec_container` covers only the selected container ID. For containers launched outside the session, the execution prompt offers only one-time approval or denial. The managed SearXNG service is reserved for search and cleanup, even under `allow-all`.
 
 When a response requests several tools, Durandal checks each call after `preTool` edits and collects the required decisions in order before execution. Each session decision applies immediately to the remaining calls. For example, allowing `write_file` for one path skips further prompts for that same resolved path. Denying the tool for the session blocks pending writes to any path without another prompt.
 

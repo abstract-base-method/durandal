@@ -25,10 +25,10 @@ export function bindDialogs(tui: TuiAltScreen, chat: Chat, status: TerminalStatu
       (): Promise<Answer[] | undefined> =>
         requestAnswers(tui, questions, signal, agentId(agent), status),
     );
-  const approve: NonNullable<Chat["permissions"]["prompt"]> = (call, signal, agent, base) =>
+  const approve: NonNullable<Chat["permissions"]["prompt"]> = (call, signal, agent, base, scope) =>
     enqueue(
       (): Promise<Approval> =>
-        requestApproval(tui, call, signal, agent && agentId(agent), base, status),
+        requestApproval(tui, call, signal, agent && agentId(agent), base, status, scope),
     );
   const previousQuestion = chat.questions.prompt;
   const previousApproval = chat.permissions.prompt;
