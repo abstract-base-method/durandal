@@ -36,7 +36,10 @@ test("agents recurse on the same provider with one completion slot and shared pe
     fauxAssistantMessage("middle"),
     fauxAssistantMessage("done"),
   ]);
-  const chat = await openChat(new MemoryStorage(), models, { maxConcurrentCompletions: 1 });
+  const chat = await openChat(new MemoryStorage(), models, {
+    maxConcurrentCompletions: 1,
+    permissions: { mode: "ask" },
+  });
   t.after((): Promise<void> => chat.close());
   let prompts = 0;
   chat.permissions.prompt = async (): Promise<"session-tool"> => {

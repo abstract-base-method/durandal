@@ -3,8 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
-import { permissionModes, toolRules } from "@durandal/hooks";
-import type { Rule } from "@durandal/hooks/policy";
+import { defaultPolicy, permissionModes, toolRules } from "@durandal/hooks";
 import { toolNames } from "@durandal/tools";
 import { SessionStore } from "../src/chat/session-store.ts";
 import { defaultTurnBudget } from "../src/chat/turn-budget.ts";
@@ -47,16 +46,7 @@ test("defaults, DURANDAL_THEME and CLI overrides work without config files", (t:
   assert.equal(defaults.theme?.background, "#090b0d");
   assert.equal(options({}, ["--theme", "eldritch"]).theme?.background, "#212337");
   assert.equal(defaults.launchLogo, true);
-  assert.deepEqual(defaults.permissions, {
-    mode: "by-tool",
-    rules: new Map([
-      ["read_file", "allow-from-base"],
-      ["read_content", "allow-from-base"],
-      ["list_directory", "allow-from-base"],
-      ["search_directory", "allow-from-base"],
-      ["question", "allow"],
-    ]),
-  });
+  assert.deepEqual(defaults.permissions, defaultPolicy());
   const env = { DURANDAL_THEME: "tokyonight-day" };
   assert.equal(options(env).theme?.background, "#e1e2e7");
   const system = options(env, ["--theme", "system", "--no-launch-logo"]);
@@ -311,10 +301,7 @@ test("the example leaves defaults intact and documents every setting", (t: TestC
   local(example.replace(/^# /gm, ""));
   const { permissions } = defaults;
   assert.equal(permissions.mode, "by-tool");
-  const rules = Array.from(toolNames, (name: string): [string, Rule] => [
-    name,
-    permissions.rules.get(name) ?? "ask",
-  ]);
+  assert.deepEqual(new Set(permissions.rules.keys()), toolNames);
   assert.deepEqual(loadConfig({ HOME: home }, cwd, true), {
     model: "openai/gpt-4.1-mini",
     decisionModel: "openai/gpt-6-luna",
@@ -330,7 +317,7 @@ test("the example leaves defaults intact and documents every setting", (t: TestC
       deniedDomains: ["private.example.org"],
     },
     permissions: permissions.mode,
-    tools: Object.fromEntries(rules),
+    tools: Object.fromEntries(permissions.rules),
     themes: new Map([["dusk", { base: "marathon", ...defaults.theme }]]),
   } satisfies Required<Config>);
   assert.deepEqual(options({}, ["--trust-project", "--theme", "dusk"]).theme, defaults.theme);

@@ -4,7 +4,7 @@ Use permissions to control which tools can run. Use hooks to inspect or change m
 
 ## Configure tool access
 
-By default, Durandal allows `read_file`, `read_content`, `list_directory` and `search_directory` when the resolved path is inside the launch directory. It allows `question` without a separate approval. External reads, writes, directory creation, subagent calls, web access and all container tools require approval.
+By default, Durandal allows `read_file`, `write_file`, `read_content`, `write_content`, `list_directory`, `search_directory` and `create_directory` when the resolved path is inside the launch directory. It allows `get_time`, `start_timer`, `list_timers`, `stop_timer`, `question` and `subagent` without a separate approval. External paths, web access and all container tools require approval.
 
 To override individual defaults, add a `[tools]` table to your [configuration](setup.md#configure-durandal) or use `--tool`. The `web_search` authorization covers the managed [SearXNG service](tools.md#search), including startup. The `launch_container` rule governs separate container launch calls.
 

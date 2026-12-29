@@ -134,7 +134,10 @@ test("script calls require approval and a denial is catchable without side effec
   const project = await temporaryProject(t);
   const path = join(project, "original");
   await writeFile(path, "kept");
-  const { chat, request } = await toolFixture(t, { project });
+  const { chat, request } = await toolFixture(t, {
+    project,
+    permissions: { mode: "by-tool", rules: new Map([["read_file", "allow-from-base"]]) },
+  });
   const prompts: string[] = [];
   chat.permissions.prompt = async (call: ToolHookCall): Promise<"deny"> => {
     prompts.push(call.name);

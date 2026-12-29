@@ -5,6 +5,7 @@ import { copyJson } from "@earendil-works/chord/json";
 import type { HookApi, JsonObject, ToolHookCall } from "@earendil-works/pi-durable";
 import type { Approvals } from "./approvals.ts";
 import { canonicalPath } from "./canonical-path.ts";
+import type { Approval } from "./decision.ts";
 import { blanketModes, defaultPolicy, type Policy, permissionModes, policyRule } from "./policy.ts";
 import { SessionGrants, type Target } from "./session-grants.ts";
 
@@ -27,6 +28,7 @@ export class Permissions implements Approvals {
   private policyRevision = 0;
   private readonly pending = new Map<string, Promise<void>>();
   prompt: Approvals["prompt"];
+  onApproval?: (call: ToolHookCall, waiting: boolean) => void;
   review?: (call: ToolHookCall, api: HookApi, ctx: Context) => Promise<ReviewDecision>;
   changed?: () => void;
   private readonly instructionRead: ((canonicalPath: string) => boolean) | undefined;
@@ -75,6 +77,15 @@ export class Permissions implements Approvals {
 
   enabled(name: string): boolean {
     return this.grants.decide(name, { kind: "none" }, policyRule(this.policy, name)) !== "deny";
+  }
+
+  private async waitForApproval<T>(call: ToolHookCall, wait: () => Promise<T>): Promise<T> {
+    this.onApproval?.(call, true);
+    try {
+      return await wait();
+    } finally {
+      this.onApproval?.(call, false);
+    }
   }
 
   private async target(path: unknown, pathGrants: boolean): Promise<Target> {
@@ -149,7 +160,7 @@ export class Permissions implements Approvals {
         return allowed("policy");
       const prior = this.pending.get(name);
       if (!prior) break;
-      await prior;
+      await this.waitForApproval(call, (): Promise<void> => prior);
       if (await pathsChanged()) return blocked;
     }
 
@@ -180,14 +191,15 @@ export class Permissions implements Approvals {
         )
           return allowed("intelligent", policy, revision, review.isCurrent);
       }
-      const choice = await this.prompt?.(
-        {
-          ...call,
-          arguments: promptedArguments(),
-        },
-        ctx.abortSignal,
-        api.conversationId,
-        target.kind === "local" && target.pathGrants ? this.base : undefined,
+      const choice = await this.waitForApproval(
+        call,
+        async (): Promise<Approval | undefined> =>
+          this.prompt?.(
+            { ...call, arguments: promptedArguments() },
+            ctx.abortSignal,
+            api.conversationId,
+            target.kind === "local" && target.pathGrants ? this.base : undefined,
+          ),
       );
       ctx.abortSignal?.throwIfAborted();
       if (!choice) return blocked;

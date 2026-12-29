@@ -14,6 +14,7 @@ import type {
 import { assets } from "#sandbox-assets";
 import type { ToolContext } from "../core/index.ts";
 import { diagnostics, invoke, maxCalls, type RunBatch, text } from "./invoke.ts";
+import { ScriptDeadline } from "./script-deadline.ts";
 
 async function answer(
   { name, args = {} }: CodemodeHostCall,
@@ -48,12 +49,12 @@ export async function runScript(
   const callContext = withAbortSignal(signal, ctx);
   let outstanding = 0;
   const failure = Promise.withResolvers<never>();
+  const deadline = new ScriptDeadline(controller);
   try {
     const run = sandbox.start(code, {
       startedAt: Date.now(),
       seed: randomInt(2 ** 32),
-      timeoutMs: 60000,
-      ...(ctx.abortSignal && { signal: ctx.abortSignal }),
+      signal,
       tools: callable.map(({ name }: ToolRegistration): CodemodeDeclaredTool => ({ name })),
       onCall(call: CodemodeHostCall): void {
         if (!accepting) {
@@ -70,22 +71,25 @@ export async function runScript(
         pending.push(async (): Promise<void> => {
           if (!accepting || run.finished) return;
           outstanding++;
+          deadline.startCall(call.id, call.name);
           try {
             const outcome = await answer(call, api, callContext);
             if (accepting && !run.finished) run.deliver(call.id, Date.now(), call.id, outcome);
           } finally {
+            deadline.finishCall(call.id);
             outstanding--;
           }
         });
       },
       // The VM has drained its jobs and needs a result to continue. This includes
       // every call issued together, even across microtasks in Promise.all.
-      onIdle(): void {
+      onIdle(sequence: number): void {
+        deadline.idle(sequence);
         if (!pending.length) return;
         const calls = pending.splice(0);
         tail = tail
           .then(async (): Promise<void> => {
-            if (!run.finished) await batch(api.taskId, calls);
+            if (!run.finished) await batch(api.taskId, calls, deadline.approval);
           })
           .catch(failure.reject);
       },
@@ -107,6 +111,7 @@ export async function runScript(
     return { output, isError: !result.ok || incomplete };
   } finally {
     accepting = false;
+    deadline.close();
     controller.abort(new Error("Script ended."));
     try {
       await tail;
