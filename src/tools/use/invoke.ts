@@ -7,7 +7,11 @@ import type {
 } from "@earendil-works/pi-durable";
 import type { ToolContext } from "../core/index.ts";
 
-export type RunBatch = <T>(id: TaskId, calls: readonly (() => Promise<T>)[]) => Promise<T[]>;
+export type RunBatch = <T>(
+  id: TaskId,
+  calls: readonly (() => Promise<T>)[],
+  onApproval?: (waiting: boolean) => void,
+) => Promise<T[]>;
 
 export const maxCalls = 64;
 

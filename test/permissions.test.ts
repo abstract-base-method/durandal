@@ -16,7 +16,7 @@ async function projectWithNotes(t: TestContext): Promise<string> {
   return project;
 }
 
-test("defaults allow local reads and ask for external reads, writes and subagents", async (t: TestContext): Promise<void> => {
+test("defaults allow local file operations and subagents but ask for external paths", async (t: TestContext): Promise<void> => {
   const project = await projectWithNotes(t);
   const outside = await projectWithNotes(t);
   await symlink(outside, join(project, "link"));
@@ -33,6 +33,13 @@ test("defaults allow local reads and ask for external reads, writes and subagent
   assert.equal(await invoke("read_content", { path, ...range }), "first\n");
   assert.match(await invoke("list_directory", { path: "." }), /first\.txt/);
   assert.match(await invoke("search_directory", { path: ".", ...query }), /first\.txt/);
+  await invoke("create_directory", { path: "new" });
+  const note = "new/note.txt";
+  await invoke("write_file", { path: note, content: "draft" });
+  assert.equal(await readFile(join(project, note), "utf8"), "draft");
+  await invoke("write_content", { path: note, ...range, content: "edited" });
+  assert.equal(await readFile(join(project, note), "utf8"), "edited");
+  assert.match(await invoke("subagent", { action: "list" }), /"agents":\[/);
   assert.deepEqual(prompts, []);
 
   const external = "link/first.txt";
@@ -40,10 +47,12 @@ test("defaults allow local reads and ask for external reads, writes and subagent
   assert.match(await invoke("read_content", { path: external, ...range }), /denied/);
   assert.match(await invoke("list_directory", { path: "link" }), /denied/);
   assert.match(await invoke("search_directory", { path: "link", ...query }), /denied/);
-  assert.match(await invoke("write_file", { path, content: "bad" }), /denied/);
-  assert.match(await invoke("write_content", { path, ...range, content: "bad" }), /denied/);
-  assert.match(await invoke("create_directory", { path: "new" }), /denied/);
-  assert.match(await invoke("subagent", { action: "list" }), /denied/);
+  assert.match(await invoke("write_file", { path: external, content: "bad" }), /denied/);
+  assert.match(
+    await invoke("write_content", { path: external, ...range, content: "bad" }),
+    /denied/,
+  );
+  assert.match(await invoke("create_directory", { path: "link/new" }), /denied/);
   assert.deepEqual(prompts, [
     "read_file",
     "read_content",
@@ -52,9 +61,8 @@ test("defaults allow local reads and ask for external reads, writes and subagent
     "write_file",
     "write_content",
     "create_directory",
-    "subagent",
   ]);
-  assert.equal(await readFile(join(project, path), "utf8"), "first\n");
+  assert.equal(await readFile(join(outside, path), "utf8"), "first\n");
 });
 
 test("ask defaults to denial, checks rewritten arguments, and scopes session grants by tool and real path", async (t: TestContext): Promise<void> => {

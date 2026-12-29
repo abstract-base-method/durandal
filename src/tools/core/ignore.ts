@@ -118,7 +118,10 @@ export class Ignore {
         ? await this.readRules(dir, join(dir, ".git", "info", "exclude"), signal)
         : [];
     }
-    const names = entries.map((entry: Candidate): string => entry.name);
+    // A destination may not exist yet. Git needs the slash for directory-only rules.
+    const names = entries.map((entry: Candidate): string =>
+      entry.isDirectory() ? entry.name + "/" : entry.name,
+    );
     this.gitRules = [
       ...this.gitRules,
       ...(await this.readRules(dir, join(dir, ".gitignore"), signal)),
@@ -132,7 +135,7 @@ export class Ignore {
     this.checkTime(signal);
     const ignored = git ?? new Set<string>();
     ignored.add(".git");
-    for (const name of names) {
+    for (const { name } of entries) {
       if (name.toLowerCase() === runtimeDirectory) ignored.add(name);
     }
     if (!git) {

@@ -196,6 +196,7 @@ export async function createRuntime(
       );
     const collected: ToolRegistration[] = [];
     for (const catalog of catalogs) {
+      if (catalog.containers) permissions.containers = catalog.containers;
       collected.push(...catalog.registrations);
       for (const [name, details] of catalog.approvalDetails) approvalDetails.set(name, details);
     }

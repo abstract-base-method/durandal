@@ -1,64 +1,100 @@
-import { chmod, cp, lstat, mkdtemp, realpath, rename, rm } from "node:fs/promises";
+import { chmod, cp, lstat, mkdir, mkdtemp, readdir, realpath, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, sep } from "node:path";
 import { Ignore } from "../ignore.ts";
 
 type Direction = "upload" | "download";
 
-async function checkRegularFile(path: string): Promise<void> {
+async function directory(path: string): Promise<boolean> {
   const stat = await lstat(path);
+  if (stat.isDirectory()) return true;
   if (!stat.isFile() || stat.nlink !== 1)
-    throw new Error("Expected a single regular file, not a directory or link.");
+    throw new Error("Expected a regular file or directory without links.");
+  return false;
 }
 
-async function checkHostFile(
+async function checkDestination(
   path: string,
-  direction: Direction,
-  signal: AbortSignal | undefined,
+  signal?: AbortSignal,
+  tree: boolean = false,
 ): Promise<void> {
   await Ignore.check(path, false, signal);
-  if ((await realpath(dirname(path))) !== dirname(path)) throw new Error("Host path changed.");
   try {
-    await checkRegularFile(path);
+    if ((await directory(path)) || tree)
+      throw new Error("Use a new path for directory extraction.");
   } catch (error) {
-    if (
-      direction === "download" &&
-      error instanceof Error &&
-      "code" in error &&
-      error.code === "ENOENT"
-    )
-      return;
-    throw error;
+    if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
   }
 }
 
-// The runtime's cp is recursive and interprets directory destinations specially.
-// Give it only a private snapshot or an empty staging area, never the live host path.
-export async function transferFile(
+// Validate every entry against its host location, including descendants of
+// a directory that does not yet exist on the host.
+async function stage(
+  host: string,
+  snapshot: string,
+  direction: Direction,
+  signal: AbortSignal | undefined,
+  parent?: Ignore,
+): Promise<void> {
+  signal?.throwIfAborted();
+  const upload = direction === "upload";
+  const source = upload ? host : snapshot;
+  const tree = await directory(source);
+  if (!upload && !parent && tree) await checkDestination(host, signal, true);
+  if (upload && (await realpath(host)) !== host) throw new Error("Host path changed.");
+  const scope = parent ?? (await Ignore.check(host, tree, signal));
+  if (!tree) {
+    if (upload) {
+      await cp(host, snapshot, { dereference: false });
+      if ((await directory(snapshot)) || (await directory(host)) || (await realpath(host)) !== host)
+        throw new Error("Host path changed.");
+    } else await chmod(snapshot, 0o600);
+    return;
+  }
+  if (upload) await mkdir(snapshot, { mode: 0o700 });
+  else await chmod(snapshot, 0o700);
+  const entries = await readdir(source, { withFileTypes: true });
+  const ignored = await scope.enter(host, entries, signal);
+  for (const { name } of entries) {
+    if (ignored.has(name) || name.toLowerCase() === ".git")
+      throw new Error("Path excluded by Git ignore rules.");
+    await stage(join(host, name), join(snapshot, name), direction, signal, scope.child());
+  }
+  if (upload && (await realpath(host)) !== host) throw new Error("Host path changed.");
+}
+
+export async function transferPath(
   path: string,
   direction: Direction,
   signal: AbortSignal | undefined,
   copy: (file: string) => Promise<string>,
 ): Promise<string> {
-  await checkHostFile(path, direction, signal);
-  const parent = direction === "upload" ? tmpdir() : dirname(path);
-  const staging = await mkdtemp(join(parent, ".durandal-copy-"));
+  const parent = dirname(path);
+  if ((await realpath(parent)) !== parent) throw new Error("Host path changed.");
+  if (direction === "download") await checkDestination(path, signal);
+  else {
+    await Ignore.check(path, false, signal);
+    const temp = await realpath(tmpdir());
+    if (path === parent || temp === path || temp.startsWith(path + sep))
+      throw new Error("Cannot stage a directory inside itself.");
+  }
+  const staging = await mkdtemp(
+    join(direction === "upload" ? tmpdir() : parent, ".durandal-copy-"),
+  );
   try {
+    const snapshot = join(staging, basename(path));
     if (direction === "upload") {
-      const file = join(staging, basename(path));
-      await cp(path, file, { recursive: false, dereference: false });
-      await checkRegularFile(file);
-      await checkHostFile(path, direction, signal);
-      return await copy(file);
+      await stage(path, snapshot, direction, signal);
+      await Ignore.check(path, await directory(path), signal);
+      if ((await realpath(path)) !== path) throw new Error("Host path changed.");
+      return await copy(snapshot);
     }
-
-    const file = join(staging, "file");
-    const result = await copy(file);
-    await checkRegularFile(file);
-    await chmod(file, 0o600);
-    await checkHostFile(path, direction, signal);
+    const result = await copy(snapshot);
+    await stage(path, snapshot, direction, signal);
+    await checkDestination(path, signal);
+    if ((await realpath(parent)) !== parent) throw new Error("Host path changed.");
     signal?.throwIfAborted();
-    await rename(file, path);
+    await rename(snapshot, path);
     return result;
   } finally {
     await rm(staging, { recursive: true, force: true });

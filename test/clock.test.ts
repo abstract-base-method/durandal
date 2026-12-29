@@ -1,12 +1,9 @@
 import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
-import { parsePolicy } from "../src/cli/parse-policy.ts";
 import { toolFixture } from "./tool-fixture.ts";
 
-const permissions = parsePolicy("allow-all");
-
 test("get_time reports one instant in UTC and local time", async (t: TestContext): Promise<void> => {
-  const { invoke } = await toolFixture(t, { permissions });
+  const { invoke } = await toolFixture(t);
   const now = new Date("2026-01-01T00:00:01.234Z");
   t.mock.timers.enable({ apis: ["Date"], now });
   assert.deepEqual(JSON.parse(await invoke("get_time", {})), {
@@ -17,7 +14,7 @@ test("get_time reports one instant in UTC and local time", async (t: TestContext
 });
 
 test("timers measure elapsed time across turns and release stopped names", async (t: TestContext): Promise<void> => {
-  const { invoke } = await toolFixture(t, { permissions });
+  const { invoke } = await toolFixture(t);
   let tick = 100;
   t.mock.method(performance, "now", (): number => tick);
   const name = "build";
@@ -42,8 +39,8 @@ test("timers measure elapsed time across turns and release stopped names", async
 });
 
 test("timers are private to each session, including after /new", async (t: TestContext): Promise<void> => {
-  const first = await toolFixture(t, { permissions });
-  const second = await toolFixture(t, { permissions });
+  const first = await toolFixture(t);
+  const second = await toolFixture(t);
   const timer = { name: "build" };
   await first.invoke("start_timer", timer);
   assert.equal(await second.invoke("list_timers", {}), "[]");
@@ -55,7 +52,7 @@ test("timers are private to each session, including after /new", async (t: TestC
 });
 
 test("invalid timer names do not create timers", async (t: TestContext): Promise<void> => {
-  const { invoke } = await toolFixture(t, { permissions });
+  const { invoke } = await toolFixture(t);
   await invoke("start_timer", { name: "   " });
   await invoke("start_timer", {});
   assert.equal(await invoke("list_timers", {}), "[]");

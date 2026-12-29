@@ -109,3 +109,24 @@ test("approval labels and error text show controls, bidi and default-ignorable c
   terminal.input("\u001b");
   assert.equal(await pending, "deny");
 });
+
+test("external container execution offers only one-time approval and denial", async (t: TestContext): Promise<void> => {
+  const terminal = new VirtualTerminal();
+  const tui = new TuiAltScreen(terminal);
+  tui.start();
+  t.after((): void => tui.stop({ preserveScreen: true }));
+  const call = {
+    type: "toolCall" as const,
+    id: "call",
+    name: "exec_container",
+    arguments: { container: "external", command: "true" },
+  };
+  const pending = requestApproval(tui, call, undefined, "root", undefined, undefined, "once");
+  tui.renderNow();
+  const screen = tui.getScreenLines().map(stripTerminalSequences).join("\n");
+  assert.doesNotMatch(screen, /session/i);
+  assert.match(screen, /allow this time/);
+  terminal.input("\x1b[A");
+  terminal.input("\r");
+  assert.equal(await pending, "once");
+});

@@ -52,6 +52,7 @@ export function createHooks(models: Models, options: HookOptions): SessionHooks 
   const permissions = new Permissions(policy, base, instructionRead);
   const { preCompletion } = handlers;
   const rounds = new ToolRounds(waitForTerminal);
+  permissions.onApproval = rounds.approval;
   const { batch } = rounds;
   const dispatch = new ToolDispatch(permissions, timeline, isDiscoveryTool, waitForTerminal);
   const wrap = (tool: ToolRegistration): ToolRegistration => dispatch.wrap(tool);

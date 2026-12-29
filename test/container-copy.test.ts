@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { link, mkdir, readdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
@@ -11,7 +12,8 @@ import {
 import { MemoryStorage, type ToolHookCall } from "@earendil-works/pi-durable";
 import { openChat } from "../src/chat.ts";
 import { parsePolicy } from "../src/cli/parse-policy.ts";
-import { containerFixture } from "./container-fixture.ts";
+import { transferPath } from "../src/tools/core/container/transfer.ts";
+import { containerFixture, sandboxId } from "./container-fixture.ts";
 import { fauxModels, fauxUse, withClassifier } from "./faux-models.ts";
 import { temporaryProject } from "./temporary-project.ts";
 import { toolFixture } from "./tool-fixture.ts";
@@ -36,19 +38,19 @@ test("allow-all runs copies in both directions without asking", async (t: TestCo
   assert.match(await invoke("copy_to_container", upload), /podman cp exited with code 0/);
   assert.match(await invoke("extract_container_files", download), /podman cp exited with code 0/);
   assert.deepEqual(await readFile(output), bytes);
-  const calls = await runtime.calls();
+  const calls = await runtime.calls(false);
   assert.equal(calls.length, 3);
   const uploadCall = calls[1];
   assert.ok(Array.isArray(uploadCall));
   const snapshot: unknown = uploadCall[3];
   assert.ok(typeof snapshot === "string" && snapshot.endsWith("/input file.bin"));
-  assert.deepEqual(uploadCall, ["podman", "cp", "--", snapshot, `${container}:${target}`]);
+  assert.deepEqual(uploadCall, ["podman", "cp", "--", snapshot, `${sandboxId}:${target}`]);
   await assert.rejects(readFile(snapshot), { code: "ENOENT" });
   assert.ok(Array.isArray(calls[2]));
-  assert.deepEqual(calls[2].slice(0, 4), ["podman", "cp", "--", `${container}:${target}`]);
+  assert.deepEqual(calls[2].slice(0, 4), ["podman", "cp", "--", `${sandboxId}:${target}`]);
 });
 
-test("even approved copies reject ignored host paths, links and directories before cp", async (t: TestContext): Promise<void> => {
+test("even approved copies reject ignored host paths, links and ignored descendants before cp", async (t: TestContext): Promise<void> => {
   const runtime = await containerFixture(t);
   await runtime.install("docker");
   const project = await temporaryProject(t);
@@ -71,8 +73,11 @@ test("even approved copies reject ignored host paths, links and directories befo
     [".git/config", /ignore rules/],
     ["alias", /Permission denied/],
     ["hardlink", /regular file/],
-    ["src", /regular file/],
   ];
+  assert.match(
+    await invoke("copy_to_container", { container, target, path: join(project, "src") }),
+    /ignore rules/,
+  );
   for (const [name, error] of cases) {
     const path = join(project, name);
     assert.match(await invoke("copy_to_container", { container, target, path }), error);
@@ -82,7 +87,7 @@ test("even approved copies reject ignored host paths, links and directories befo
     );
   }
   assert.equal(await readFile(join(project, "secret.key"), "utf8"), "secret");
-  assert.deepEqual(await runtime.calls(), [["docker", "info"]]);
+  assert.deepEqual(await runtime.calls(false), [["docker", "info"]]);
 });
 
 test("failed, directory and symlink extractions leave no partial files", async (t: TestContext): Promise<void> => {
@@ -94,7 +99,7 @@ test("failed, directory and symlink extractions leave no partial files", async (
   const { invoke } = await toolFixture(t, allowed);
   for (const source of ["/tree", "/link", "/failure"]) {
     const result = await invoke("extract_container_files", { container, source, path });
-    assert.match(result, source === "/failure" ? /code 1/ : /regular file/);
+    assert.match(result, source === "/failure" ? /code 1/ : /regular file|new path/);
     assert.equal(await readFile(path, "utf8"), "original");
     assert.deepEqual(await readdir(project), ["report"]);
   }
@@ -164,7 +169,7 @@ test("intelligent mode requires manual permission for container transfers", asyn
     ]);
     await chat.send("Copy report");
   }
-  await run(fauxUse("list_containers", {}));
+  await run(fauxUse("list_containers", { all: true }));
   assert.equal(reviews.length, 0);
   await run(fauxUse("copy_to_container", { container, path, target }));
   assert.equal(reviews.length, 0);
@@ -181,5 +186,50 @@ test("intelligent mode requires manual permission for container transfers", asyn
     "extract_container_files",
   ]);
   assert.equal(await readFile(output, "utf8"), "contents");
-  assert.equal((await runtime.calls()).length, 4);
+  assert.equal((await runtime.calls(false)).length, 4);
+});
+
+test("directories round-trip nested files and empty directories without exposing ignored or linked entries", async (t: TestContext): Promise<void> => {
+  const runtime = await containerFixture(t);
+  await runtime.install("docker");
+  const project = await temporaryProject(t);
+  const { invoke } = await toolFixture(t, { ...allowed, project });
+  const input = join(project, "input");
+  await mkdir(join(input, "nested/empty"), { recursive: true });
+  await writeFile(join(input, "nested/file"), "hello");
+  const upload = (): Promise<string> =>
+    invoke("copy_to_container", { container, path: input, target });
+  assert.match(await upload(), /docker cp/);
+  const download = (path: string): Promise<string> =>
+    invoke("extract_container_files", { container, source: target, path });
+  assert.match(await download("output"), /docker cp/);
+  assert.equal(await readFile(join(project, "output/nested/file"), "utf8"), "hello");
+  assert.deepEqual(await readdir(join(project, "output/nested/empty")), []);
+  await writeFile(join(project, ".gitignore"), "blocked/\nsecret/nested/file\n");
+  assert.match(await download("blocked"), /ignore rules/);
+  assert.match(await download("secret"), /ignore rules/);
+  await assert.rejects(readdir(join(project, "secret")), { code: "ENOENT" });
+  await symlink(join(input, "nested/file"), join(input, "nested/link"));
+  assert.match(await upload(), /regular file/);
+});
+
+test("Git directory rules protect new extraction targets even for empty trees", async (t: TestContext): Promise<void> => {
+  const project = await temporaryProject(t);
+  try {
+    execFileSync("git", ["init", "--quiet", project]);
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT")
+      return t.skip("Git unavailable");
+    throw error;
+  }
+  await writeFile(join(project, ".gitignore"), "ignored/\n");
+  const path = join(project, "ignored");
+  await assert.rejects(
+    transferPath(path, "download", undefined, async (snapshot: string): Promise<string> => {
+      await mkdir(snapshot);
+      return "ok";
+    }),
+    /ignore rules/,
+  );
+  await assert.rejects(readdir(path), { code: "ENOENT" });
 });

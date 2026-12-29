@@ -21,6 +21,13 @@ interface ToolFixture {
   invoke(name: string, args: Parameters<typeof fauxToolCall>[1]): Promise<string>;
 }
 
+export function mockPromptTime(t: TestContext): void {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  // Keep the harness scheduler running between simulated waits for user input.
+  const timer = setInterval((): void => t.mock.timers.tick(1), 1);
+  t.after((): void => clearInterval(timer));
+}
+
 export async function toolFixture(
   t: TestContext,
   { project, ...options }: ChatOptions & { project?: string } = {},

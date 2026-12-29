@@ -18,7 +18,7 @@ import { obj } from "@earendil-works/pi-schema";
 import { openChat } from "../src/chat.ts";
 import { fauxModels, fauxUse } from "./faux-models.ts";
 import { temporaryProject } from "./temporary-project.ts";
-import { toolFixture } from "./tool-fixture.ts";
+import { mockPromptTime, toolFixture } from "./tool-fixture.ts";
 
 test("a round checks all batches and scripts before the first effect, including already allowed calls", {
   timeout: 5000,
@@ -37,7 +37,10 @@ test("a round checks all batches and scripts before the first effect, including 
   });
   t.after((): Promise<void> => chat.close());
   const dir = join(project, "dir");
+  mockPromptTime(t);
   chat.permissions.prompt = async (call: ToolHookCall): Promise<Approval> => {
+    // The script must survive both its own prompts and the final sibling approval.
+    t.mock.timers.tick(600_000);
     events.push(`ask ${call.name} ${existsSync(dir) || existsSync(path)}`);
     return "once";
   };

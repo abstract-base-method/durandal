@@ -3,7 +3,56 @@ import { type TestContext, test } from "node:test";
 import type { Approval } from "@durandal/hooks/decision";
 import type { Answer } from "@durandal/tools/answer";
 import type { Question } from "@durandal/tools/question";
-import { toolFixture } from "./tool-fixture.ts";
+import { mockPromptTime, toolFixture } from "./tool-fixture.ts";
+
+test("script questions wait indefinitely for answers or cancellation", {
+  timeout: 5000,
+}, async (t: TestContext): Promise<void> => {
+  const { chat, request } = await toolFixture(t);
+  mockPromptTime(t);
+  let prompts = 0;
+  chat.questions.prompt = async (): Promise<Answer[] | undefined> => {
+    t.mock.timers.tick(600_000);
+    return ++prompts === 1 ? [{ answer: true }] : undefined;
+  };
+  const result = await request("use", {
+    code: `
+      const args = { questions: [{ type: "boolean", question: "Ready?" }] };
+      const first = await tools.question(args);
+      const second = await tools.question(args);
+      return [JSON.parse(first).answers[0].answer, JSON.parse(second).cancelled];`,
+  });
+  assert.equal(result, "[true,true]");
+  assert.equal(prompts, 2);
+});
+
+test("aborting a script still interrupts an unanswered question", {
+  timeout: 5000,
+}, async (t: TestContext): Promise<void> => {
+  const { chat, request } = await toolFixture(t);
+  const waiting = Promise.withResolvers<void>();
+  let aborted = false;
+  chat.questions.prompt = async (
+    _questions: readonly Question[],
+    signal: AbortSignal | undefined,
+  ): Promise<undefined> => {
+    assert.ok(signal);
+    waiting.resolve();
+    await new Promise<void>((resolve: () => void): void => {
+      signal.addEventListener("abort", resolve, { once: true });
+    });
+    aborted = true;
+    return undefined;
+  };
+  const pending = request("use", {
+    code: 'return await tools.question({questions:[{type:"text",question:"Name?"}]})',
+  });
+  await waiting.promise;
+  const interrupted = assert.rejects(pending, /Response interrupted/);
+  await chat.abort();
+  await interrupted;
+  assert.equal(aborted, true);
+});
 
 test("incomplete or mismatched responses never reach the model as answers", async (t: TestContext): Promise<void> => {
   const { chat, invoke } = await toolFixture(t, { permissions: { mode: "allow-all" } });

@@ -75,7 +75,8 @@ export const flags = {
     description: "Set the tool permission mode",
     details: [
       `Choose from ${permissionModes.join(", ")}.`,
-      "Defaults allow reads in the launch directory and questions, and ask otherwise.",
+      "Defaults allow file and directory operations within the launch directory,",
+      "time and timer tools, questions and subagents. Other calls require approval.",
       "Explicit by-tool mode asks for any tool without a configured rule.",
       "allow-from-base approves paths within the launch directory and asks otherwise.",
       "intelligent approves low-risk calls and asks otherwise. Durandal exits if the session provider cannot supply a decision model in this mode.",

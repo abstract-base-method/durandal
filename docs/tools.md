@@ -31,7 +31,7 @@ Pass `code` as the body of an async JavaScript function. For example, to return 
 }
 ```
 
-`await tools.name(args)` returns text for built-in tools and throws on failure. Only explicit output (`return`, `text(value)`, or console output) and uncaught errors go back to the model. The local timeline still records the calls and their results. Scripts run in a fresh QuickJS worker without Node or network APIs, with a 64 MiB VM heap, a 60-second deadline including approvals, and up to 64 tool calls. Await all operations before returning.
+`await tools.name(args)` returns text for built-in tools and throws on failure. Only explicit output (`return`, `text(value)`, or console output) and uncaught errors go back to the model. The local timeline still records the calls and their results. Scripts run in a fresh QuickJS worker without Node or network APIs, with a 64 MiB VM heap, a 60-second deadline, and up to 64 tool calls. The deadline pauses while the script is idle waiting for a question or a permission prompt in the same round. Take as long as you need to answer, approve, or deny. Await all operations before returning.
 
 Durandal collects approvals for all calls submitted together before any of them run. This includes multiple `use` requests in one model response. In code mode, issue independent calls together with `Promise.all` to review them together. If the script waits for a tool result before issuing more calls, Durandal reviews those calls when the script submits them.
 
@@ -139,16 +139,27 @@ Durandal checks for Docker, then Podman, at startup. If neither runtime is avail
 
 | Tool                      | Required arguments            | Behavior                                                                                                               |
 | ------------------------- | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `list_containers`         | None                          | List running containers. Set `all` to `true` to include stopped containers.                                            |
+| `list_containers`         | None                          | List running containers launched by this session. Options include `all` and `included_stopped`.                        |
 | `launch_container`        | `image`                       | Start a detached container and return its ID. Optionally set `name`, `command`, `workdir`, `ports`, or `removeOnExit`. |
 | `exec_container`          | `container`, `command`        | Start a new process and return combined output and exit status. Optionally set `workdir` and `timeoutSeconds`.         |
-| `copy_to_container`       | `container`, `path`, `target` | Copy one host file to an absolute path in the container.                                                               |
-| `extract_container_files` | `container`, `source`, `path` | Copy one file from an absolute container path to a host file. The host destination parent must exist.                  |
+| `copy_to_container`       | `container`, `path`, `target` | Copy a host file or directory tree to an absolute path in the container.                                               |
+| `extract_container_files` | `container`, `source`, `path` | Copy a file or directory tree to a host path. The host destination parent must exist.                                  |
 | `stop_container`          | `container`                   | Stop a container by name or ID. Containers with `removeOnExit` are deleted when they stop.                             |
+
+Both `list_containers` flags default to `false`. The `all` flag selects the entire runtime. The `included_stopped` flag expands the selected scope to all statuses.
+
+| `all` | `included_stopped` | Containers shown | Default permission |
+| --- | --- | --- | --- |
+| false | false | Running containers launched by this session | Allow |
+| false | true | All containers launched by this session | Allow |
+| true | false | Running containers across the runtime | Ask |
+| true | true | All containers across the runtime | Ask |
+
+A session grant for `all: true` covers both status choices. Stopping a container launched by this session needs no approval by default. See [permission scopes](hooks.md) for image and container grants.
 
 Pass `command` as a string for `/bin/sh -c` or an array for an executable and literal arguments. Use an absolute `workdir` inside the container. A timeout stops the client's wait. The process may continue running.
 
-Durandal does not mount host volumes. Use `copy_to_container` and `extract_container_files` with running or stopped containers. Copies follow the active permission policy, ask by default, and can overwrite files. The host `path` must name a single file, not a directory or link. Durandal rejects Git-ignored host paths and Git metadata in both directions, including when the destination does not exist yet. It does not inspect ignore rules inside the container.
+Durandal does not mount host volumes. Use `copy_to_container` and `extract_container_files` with running or stopped containers. Copies follow the active permission policy, ask by default, and can overwrite files. For directory extraction, choose a new host path. Durandal stages the tree and checks every entry before publishing it. A link, special file, Git-ignored host path, Git metadata or Durandal session directory causes the entire transfer to fail. It does not inspect ignore rules inside the container.
 
 Published ports bind to `127.0.0.1`. Extract any files you need before stopping a container with `removeOnExit` enabled.
 

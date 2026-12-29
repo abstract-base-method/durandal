@@ -1,6 +1,6 @@
 import { obj, type Static } from "@earendil-works/pi-schema";
 import { type ContainerRuntime, container, containerPath } from "../core/container/index.ts";
-import { transferFile } from "../core/container/transfer.ts";
+import { transferPath } from "../core/container/transfer.ts";
 import {
   parameters,
   type ToolContext,
@@ -17,7 +17,7 @@ const schema = obj({
 export const copyToContainer: ToolModule<typeof schema, ContainerRuntime> = {
   name: "copy_to_container",
   description:
-    "Copy one regular host file into a running or stopped container. Git-ignored host paths, directories and links are unavailable. Existing files may be overwritten.",
+    "Copy a regular host file or directory tree into a running or stopped container. Git-ignored host paths and links are unavailable. Existing files may be overwritten.",
   parameters: schema,
   execute(
     { container, path, target }: Static<typeof schema>,
@@ -25,7 +25,7 @@ export const copyToContainer: ToolModule<typeof schema, ContainerRuntime> = {
     context: ToolContext,
     api: ToolExecutionApi,
   ): Promise<string> {
-    return transferFile(
+    return transferPath(
       path,
       "upload",
       context.abortSignal,

@@ -16,23 +16,47 @@ export const toolRules = [
 ] as const;
 
 export type Rule = (typeof toolRules)[number];
-type ToolPolicy = { mode: "by-tool"; rules: ReadonlyMap<string, Rule> };
+type ToolPolicy = {
+  mode: "by-tool";
+  rules: ReadonlyMap<string, Rule>;
+  containerDefaults?: ReadonlySet<string>;
+};
 export type Policy = { mode: (typeof blanketModes)[number] } | ToolPolicy;
 
-export function defaultPolicy(): ToolPolicy {
+export function defaultPolicy(overrides: ReadonlyMap<string, Rule> = new Map()): ToolPolicy {
   return {
     mode: "by-tool",
+    containerDefaults: new Set(
+      ["list_containers", "stop_container"].filter((name: string): boolean => !overrides.has(name)),
+    ),
     rules: new Map<string, Rule>([
       ["read_file", "allow-from-base"],
+      ["write_file", "allow-from-base"],
       ["read_content", "allow-from-base"],
+      ["write_content", "allow-from-base"],
       ["list_directory", "allow-from-base"],
       ["search_directory", "allow-from-base"],
+      ["create_directory", "allow-from-base"],
+      ["get_time", "allow"],
+      ["start_timer", "allow"],
+      ["list_timers", "allow"],
+      ["stop_timer", "allow"],
       ["question", "allow"],
+      ["subagent", "allow"],
+      ["web_search", "ask"],
+      ["web_get", "ask"],
+      ["list_containers", "ask"],
+      ["launch_container", "ask"],
+      ["exec_container", "ask"],
+      ["copy_to_container", "ask"],
+      ["extract_container_files", "ask"],
+      ["stop_container", "ask"],
+      ...overrides,
     ]),
   };
 }
 
-export function policyRule(policy: Policy, name: string): Rule {
+export function policyRule(policy: Policy, name: string, automatic: boolean = false): Rule {
   switch (policy.mode) {
     case "intelligent":
     case "allow-all":
@@ -42,6 +66,7 @@ export function policyRule(policy: Policy, name: string): Rule {
     case "deny-all":
       return "deny";
     case "by-tool":
+      if (automatic && policy.containerDefaults?.has(name)) return "allow";
       return policy.rules.get(name) ?? "ask";
   }
 }

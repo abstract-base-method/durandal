@@ -2,6 +2,7 @@ import { awaitWithContext, type Context } from "@earendil-works/chord/context";
 import { type HookApi, LiveDoc, type TaskId, type ToolHookCall } from "@earendil-works/pi-durable";
 
 interface Slot {
+  approvals: Map<TaskId, (waiting: boolean) => void>;
   prepare: Promise<void>;
   prepared: PromiseWithResolvers<void>;
   execute: Promise<void>;
@@ -33,6 +34,7 @@ export class ToolRounds {
     const current = this.slots.get(api.taskId);
     if (current) return current;
     const ready = Promise.withResolvers<void>();
+    const approvals: Slot["approvals"] = new Map();
     let prepare = Promise.resolve();
     let execute = ready.promise;
     for (const tool of live?.tools ?? []) {
@@ -40,9 +42,10 @@ export class ToolRounds {
       const prepared = Promise.withResolvers<void>();
       const finished = Promise.withResolvers<void>();
       const id = tool.taskId;
-      const slot = { prepare, prepared, execute, finished };
+      const slot = { prepare, prepared, execute, finished, approvals };
       this.slots.set(id, slot);
       const release = (): void => {
+        approvals.delete(id);
         prepared.resolve();
         finished.resolve();
         if (this.slots.get(id) === slot) this.slots.delete(id);
@@ -88,9 +91,21 @@ export class ToolRounds {
     return true;
   }
 
-  readonly batch = async <T>(id: TaskId, calls: readonly (() => Promise<T>)[]): Promise<T[]> => {
+  // Every wrapper in the round is blocked until the last approval is collected.
+  readonly approval = (call: ToolHookCall, waiting: boolean): void => {
+    const slot = call.parent && this.slots.get(call.parent.taskId);
+    if (!slot) return;
+    for (const notify of slot.approvals.values()) notify(waiting);
+  };
+
+  readonly batch = async <T>(
+    id: TaskId,
+    calls: readonly (() => Promise<T>)[],
+    onApproval?: (waiting: boolean) => void,
+  ): Promise<T[]> => {
     const slot = this.slots.get(id);
     if (!slot) throw new Error("Missing tool round.");
+    if (onApproval) slot.approvals.set(id, onApproval);
     // A script may submit more batches after receiving earlier results.
     // Each batch needs its own barrier, even when the wrapper already had its turn.
     const prepared = Promise.withResolvers<void>();
