@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { type Context, BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import type { Storage } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
+import { type SessionFileGuard, sessionFileGuard } from "./session-files.ts";
 
 export const sessionNamePattern = /^[a-zA-Z0-9_-]{1,64}$/;
 
@@ -13,9 +15,53 @@ export function generateSessionName(): string {
 
 // On macOS, Bun needs write access to recreate SQLite's WAL sidecars after the last close.
 const readOnly = !(process.platform === "darwin" && "bun" in process.versions);
+interface ActiveDatabase {
+  guard: SessionFileGuard;
+  connections: number;
+}
+
+const activeDatabases = new Map<string, ActiveDatabase>();
+
+function databaseGuard(path: string, create: boolean): SessionFileGuard | undefined {
+  const active = activeDatabases.get(path);
+  if (!active) return sessionFileGuard(path, create);
+  active.guard.check();
+  return active.guard;
+}
+
+function retainDatabase(path: string, guard: SessionFileGuard): () => void {
+  const active = activeDatabases.get(path) ?? { guard, connections: 0 };
+  active.connections++;
+  activeDatabases.set(path, active);
+  let retained = true;
+  return (): void => {
+    if (!retained) return;
+    retained = false;
+    active.connections--;
+    if (active.connections === 0) activeDatabases.delete(path);
+  };
+}
 
 function databasePath(cwd: string): string {
   return resolve(cwd, ".durandal", "sessions.db");
+}
+
+function metadata(path: string, create: true): DatabaseSync;
+function metadata(path: string, create: false): DatabaseSync | undefined;
+function metadata(path: string, create: boolean): DatabaseSync | undefined {
+  const guard = databaseGuard(path, create);
+  if (!guard) {
+    if (create) throw new Error("Could not create the session database.");
+    return undefined;
+  }
+  const db = new DatabaseSync(path, { readOnly: !create && readOnly });
+  try {
+    guard.check();
+    return db;
+  } catch (error) {
+    db.close();
+    throw error;
+  }
 }
 
 function hasTable(db: DatabaseSync, table: string): boolean {
@@ -42,14 +88,14 @@ export class SessionStore {
     if (!sessionNamePattern.test(name))
       throw new Error("Use 1–64 letters, numbers, underscores or hyphens for the session name.");
     this.name = name;
-    this.base = resolve(cwd);
+    this.base = realpathSync(resolve(cwd));
     this.path = databasePath(this.base);
     this.directory = dirname(this.path);
   }
 
   exists(): boolean {
-    if (!existsSync(this.path)) return false;
-    using db = new DatabaseSync(this.path, { readOnly });
+    using db = metadata(this.path, false);
+    if (!db) return false;
     return (
       hasTable(db, "sessions") &&
       db.prepare("SELECT 1 FROM sessions WHERE name=?").get(this.name) !== undefined
@@ -57,8 +103,8 @@ export class SessionStore {
   }
 
   names(): string[] {
-    if (!existsSync(this.path)) return [];
-    using db = new DatabaseSync(this.path, { readOnly });
+    using db = metadata(this.path, false);
+    if (!db) return [];
     if (!hasTable(db, "sessions")) return [];
     const sessions: string[] = [];
     const rows = db.prepare("SELECT name FROM sessions ORDER BY updated DESC, name").iterate();
@@ -69,9 +115,9 @@ export class SessionStore {
   }
 
   static themePreference(cwd: string): string | undefined {
-    const path = databasePath(cwd);
-    if (!existsSync(path)) return;
-    using db = new DatabaseSync(path, { readOnly });
+    const path = databasePath(realpathSync(resolve(cwd)));
+    using db = metadata(path, false);
+    if (!db) return;
     if (!hasTable(db, "theme_preference")) return;
     const row = db.prepare("SELECT name FROM theme_preference WHERE id=1").get();
     if (!row) return;
@@ -80,8 +126,7 @@ export class SessionStore {
   }
 
   rememberTheme(name: string): void {
-    mkdirSync(this.directory, { recursive: true, mode: 0o700 });
-    using db = new DatabaseSync(this.path);
+    using db = metadata(this.path, true);
     db.exec(`
       PRAGMA busy_timeout=5000;
       CREATE TABLE IF NOT EXISTS theme_preference(
@@ -93,8 +138,8 @@ export class SessionStore {
   }
 
   preference(): { name: string; effort: string } | undefined {
-    if (!existsSync(this.path)) return;
-    using db = new DatabaseSync(this.path, { readOnly });
+    using db = metadata(this.path, false);
+    if (!db) return;
     if (!hasTable(db, "preference")) return;
     const row = db.prepare("SELECT name, effort FROM preference WHERE id=1").get();
     if (!row) return;
@@ -104,8 +149,7 @@ export class SessionStore {
   }
 
   remember(name: string, effort: string): void {
-    mkdirSync(this.directory, { recursive: true, mode: 0o700 });
-    using db = new DatabaseSync(this.path);
+    using db = metadata(this.path, true);
     db.exec(`
       PRAGMA busy_timeout=5000;
       CREATE TABLE IF NOT EXISTS preference(
@@ -121,7 +165,7 @@ export class SessionStore {
   }
 
   record(): void {
-    using db = new DatabaseSync(this.path);
+    using db = metadata(this.path, true);
     db.exec(`
       PRAGMA busy_timeout=5000;
       CREATE TABLE IF NOT EXISTS sessions(name TEXT PRIMARY KEY, updated INTEGER NOT NULL) STRICT
@@ -136,11 +180,31 @@ export class SessionStore {
     return this.exists() ? this.open() : undefined;
   }
 
-  open(): Promise<Storage> {
-    mkdirSync(this.directory, { recursive: true, mode: 0o700 });
+  async open(): Promise<Storage> {
+    const guard = databaseGuard(this.path, true);
+    if (!guard) throw new Error("Could not create the session database.");
+    const release = retainDatabase(this.path, guard);
     // Hex keeps case-sensitive session names distinct even in SQLite identifiers.
-    return openNodeSqliteStorage(this.path, {
-      prefix: `s${Buffer.from(this.name).toString("hex")}_`,
-    });
+    let storage: Storage;
+    try {
+      storage = await openNodeSqliteStorage(this.path, {
+        prefix: `s${Buffer.from(this.name).toString("hex")}_`,
+      });
+    } catch (error) {
+      release();
+      throw error;
+    }
+    const close = storage.close.bind(storage);
+    storage.close = async (context: Context): Promise<void> => {
+      await close(context);
+      release();
+    };
+    try {
+      guard.check();
+    } catch (error) {
+      await storage.close(ctx);
+      throw error;
+    }
+    return storage;
   }
 }

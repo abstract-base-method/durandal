@@ -1,50 +1,67 @@
 import type { Context } from "@earendil-works/chord/context";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import {
+  type GenerationHooks,
   GenerationTask,
   type HookApi,
   type HookRegistration,
   hook,
+  type JsonObject,
+  type ToolExecutionResult,
   type ToolHookCall,
   type ToolHooks,
   ToolTask,
 } from "@earendil-works/pi-durable";
-import type { ChatHooks } from "./handlers.ts";
+import { type ChatHooks, promptHookMessages } from "./handlers.ts";
 import type { Permissions } from "./permissions.ts";
+import type { ToolDispatch } from "./tool-dispatch.ts";
 import type { ToolRounds } from "./tool-round.ts";
 
 export const defaults: ChatHooks = {};
 
-export interface ToolTimeline extends ToolHooks {
+export interface ToolTimeline {
   beforeTool(
     call: ToolHookCall,
     api: HookApi,
     ctx: Context,
     intelligentlyApproved?: true,
-  ): ReturnType<ToolHooks["beforeTool"]>;
+  ): void | Promise<void>;
+  afterTool(
+    call: ToolHookCall,
+    result: ToolExecutionResult,
+    api: HookApi,
+    ctx: Context,
+  ): void | Promise<void>;
 }
 
 export function registerHooks(
   handlers: ChatHooks,
   permissions: Permissions,
   rounds: ToolRounds,
+  dispatch: ToolDispatch,
   timeline?: ToolTimeline,
   isDiscoveryTool?: (name: string) => boolean,
+  approvalDetails?: (name: string) => JsonObject | undefined,
 ): HookRegistration[] {
-  const { prePrompt, preCompletion, preTool, postTool } = handlers;
+  const { prePrompt, preCompletion, preTool, beforeToolAttempt, postTool } = handlers;
   // Discovery is transport, not a grant. Every nested call goes through the full chain.
   const discovery = (call: ToolHookCall): boolean => !call.parent && !!isDiscoveryTool?.(call.name);
   const before: ToolHooks["beforeTool"] = async (call, api, ctx) => {
+    await beforeToolAttempt?.(call, api, ctx);
     if (discovery(call)) return undefined;
     const edit = await preTool?.(call, api, ctx);
-    if (edit?.sleep) await rounds.wait(call, ctx);
+    if (edit?.sleep) await rounds.wait(call, api, ctx);
     return edit;
   };
   const after: ToolHooks["afterTool"] = async (call, result, api, ctx) => {
     try {
-      await rounds.wait(call, ctx);
-      const edited = discovery(call) ? undefined : await postTool?.(call, result, api, ctx);
-      return (await timeline?.afterTool(call, edited ?? result, api, ctx)) ?? edited;
+      await rounds.wait(call, api, ctx);
+      const effective = dispatch.takeCall(api.taskId, call);
+      const edited = discovery(effective)
+        ? undefined
+        : await postTool?.(effective, result, api, ctx);
+      await timeline?.afterTool(effective, edited ?? result, api, ctx);
+      return edited;
     } finally {
       if (!call.parent) await rounds.finish(api, ctx);
     }
@@ -53,28 +70,38 @@ export function registerHooks(
   const check: ToolHooks["beforeTool"] = async (call, api, ctx) => {
     if (discovery(call)) {
       await rounds.start(call, api, ctx);
-      return timeline?.beforeTool(call, api, ctx);
+      await timeline?.beforeTool(call, api, ctx);
+      return undefined;
     }
-    const decision = await permissions.check(call, api, ctx);
-    if ("block" in decision) return decision;
-    if (await rounds.wait(call, ctx)) {
-      if ((await decision.pathsChanged()) || !permissions.enabled(call.name))
-        return { block: `Permission denied for ${call.name}.` };
-      ctx.abortSignal?.throwIfAborted();
-    }
-    const approved = { ...call, arguments: decision.arguments };
-    const result = await timeline?.beforeTool(approved, api, ctx, decision.intelligentlyApproved);
-    return { arguments: decision.arguments, ...result };
+    const decision = await permissions.check(call, api, ctx, approvalDetails?.(call.name));
+    if (decision.kind === "deny") return { block: decision.block };
+    await rounds.wait(call, api, ctx);
+    await dispatch.validate(call.name, decision, ctx);
+    dispatch.approve({ ...call, arguments: decision.arguments }, api, decision);
+    return { arguments: decision.arguments };
+  };
+  const beforeRequest: GenerationHooks["beforeRequest"] = async (
+    request,
+    api,
+    ctx,
+  ): Promise<Awaited<ReturnType<GenerationHooks["beforeRequest"]>>> => {
+    if (!prePrompt) return undefined;
+    const edited = await prePrompt(
+      { messages: request.messages, purpose: { kind: "generation" } },
+      api,
+      ctx,
+    );
+    return { messages: promptHookMessages(edited, request.messages) };
   };
   return [
     hook(GenerationTask, {
-      ...(prePrompt && { beforeRequest: prePrompt }),
+      ...(prePrompt && { beforeRequest }),
       ...(preCompletion && {
         afterResponse: (message: AssistantMessage): void | Promise<void> =>
           preCompletion(message, "final"),
       }),
     }),
-    ...(preTool ? [hook(ToolTask, { beforeTool: before })] : []),
+    ...(preTool || beforeToolAttempt ? [hook(ToolTask, { beforeTool: before })] : []),
     // Check the final arguments, including changes made by preTool.
     hook(ToolTask, { beforeTool: check, afterTool: after }),
   ];

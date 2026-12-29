@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
 import { stripTerminalSequences, TuiAltScreen } from "@earendil-works/pi-tui";
 import { requestApproval } from "../src/ui/approval.ts";
+import { escapeTerminalText } from "../src/ui/terminal-text.ts";
 import { VirtualTerminal } from "./virtual-terminal.ts";
 
 test("approval dialog defaults to denial and lets the user scope a session grant", async (t: TestContext): Promise<void> => {
@@ -54,12 +55,57 @@ test("approval dialog defaults to denial and lets the user scope a session grant
   terminal.input("\x1b[A");
   terminal.input("\t");
   tui.renderNow();
-  assert.doesNotMatch(tui.getScreenLines().map(stripTerminalSequences).join("\n"), /Session scope/);
+  assert.match(
+    tui.getScreenLines().map(stripTerminalSequences).join("\n"),
+    /Session scope.*all calls/,
+  );
+  assert.doesNotMatch(tui.getScreenLines().map(stripTerminalSequences).join("\n"), /Tab to change/);
   terminal.input("\r");
   assert.equal(await pathless, "session-tool");
+  const transfer = requestApproval(tui, {
+    ...call,
+    name: "copy_to_container",
+    arguments: { path: "/tmp/note", container: "sandbox", target: "/note" },
+  });
+  tui.renderNow();
+  assert.match(
+    tui.getScreenLines().map(stripTerminalSequences).join("\n"),
+    /Session scope.*all containers and paths/,
+  );
+  terminal.input("\u001b");
+  assert.equal(await transfer, "deny");
   const controller = new AbortController();
   const pending = requestApproval(tui, call, controller.signal);
   controller.abort();
   assert.equal(await pending, "deny");
   assert.ok(!tui.hasOverlay());
+});
+
+test("approval labels and error text show controls, bidi and default-ignorable characters", async (t: TestContext): Promise<void> => {
+  assert.equal(
+    escapeTerminalText("a\u0000\u0085\u202e\u2066\u00ad\ud800"),
+    "a\\u0000\\u0085\\u202e\\u2066\\u00ad\\ud800",
+  );
+  assert.equal(escapeTerminalText("first\nsecond", true), "first\nsecond");
+  assert.equal(escapeTerminalText("a\u00a0\u0301\u2800"), "a\\u00a0\\u0301\\u2800");
+  const terminal = new VirtualTerminal();
+  const tui = new TuiAltScreen(terminal);
+  tui.start();
+  t.after((): void => tui.stop({ preserveScreen: true }));
+  const call = {
+    type: "toolCall" as const,
+    id: "call",
+    name: "write_file\u202Eevil",
+    arguments: { path: "/tmp\u2066fake", content: "\u001b[2J" },
+  };
+  const pending = requestApproval(tui, call, undefined, "agent\u200Bname", "/safe\u202Ebase");
+  terminal.input("\t");
+  tui.renderNow();
+  const screen = tui.getScreenLines().map(stripTerminalSequences).join("\n");
+  assert.match(screen, /write_file\\u202eevil/);
+  assert.match(screen, /agent\\u200bname/);
+  assert.match(screen, /fake/);
+  assert.match(screen, /within \/safe\\u202ebase/);
+  terminal.input("\u001b");
+  assert.equal(await pending, "deny");
 });

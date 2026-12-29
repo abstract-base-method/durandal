@@ -9,6 +9,13 @@ import {
 import type { GoalInput } from "./line.ts";
 import { goalEvent } from "./timeline.ts";
 
+export const goalReviewLimits = { requests: 128, characters: 131_072 } as const;
+
+export interface GoalReviewEvidence {
+  readonly goal: string;
+  readonly steering: readonly string[];
+}
+
 export function goalInput(text: string, goal: GoalInput): InputSubmissionDraft {
   return {
     type: "input",
@@ -20,14 +27,44 @@ export function goalInput(text: string, goal: GoalInput): InputSubmissionDraft {
 // Only steer a live worker. Input during setup or a review waits for the next
 // worker, never starts an independent run or goes to the reviewer instead.
 export class GoalSteering {
+  private readonly goal: string;
+  private readonly reconcile: { admitted(): void; failed(): void };
   private readonly pending: string[] = [];
   private readonly admitted: Submission[] = [];
+  private readonly steering: string[] = [];
+  private characters: number;
+  private overflow = false;
   private worker: Conversation | undefined;
   private sending = Promise.resolve();
 
+  constructor(goal: string, reconcile: { admitted(): void; failed(): void }) {
+    if (goal.length > goalReviewLimits.characters)
+      throw new Error("The goal is too long to review in full.");
+    this.goal = goal;
+    this.characters = goal.length;
+    this.reconcile = reconcile;
+  }
+
   push(text: string): void {
     this.pending.push(text);
+    if (
+      this.steering.length + 1 >= goalReviewLimits.requests ||
+      this.characters + text.length > goalReviewLimits.characters
+    )
+      this.overflow = true;
+    if (!this.overflow) {
+      this.steering.push(text);
+      this.characters += text.length;
+    }
     if (this.worker) this.flush(this.worker);
+  }
+
+  reviewEvidence(): GoalReviewEvidence {
+    if (this.pending.length || this.worker)
+      throw new Error("Cannot review a goal while user input is pending.");
+    if (this.overflow)
+      throw new Error("The goal and user steering are too long to review in full.");
+    return { goal: this.goal, steering: [...this.steering] };
   }
 
   take(): InputSubmissionDraft | undefined {
@@ -52,6 +89,7 @@ export class GoalSteering {
           );
           this.admitted.push(submission);
           this.pending.shift();
+          this.reconcile.admitted();
         } catch (error) {
           if (error instanceof ConversationIdle) return;
           throw error;
@@ -64,13 +102,19 @@ export class GoalSteering {
 
   async finish(result: SettledSubmissionRecord): Promise<SettledSubmissionRecord> {
     this.worker = undefined;
-    await this.sending;
+    try {
+      await this.sending;
+    } catch (error: unknown) {
+      this.reconcile.failed();
+      throw error;
+    }
     // A late steer can settle separately. Check its outcome before reviewing,
     // and withdraw any inputs a failed run left queued for the next turn.
     let outcome = result;
     for (const submission of this.admitted.splice(0)) {
       if ((await submission.status(ctx)).status === "queued") await submission.abort(ctx);
       const answer = await submission.wait(ctx);
+      if (answer.status === "unanswered") this.reconcile.failed();
       if (outcome.status === "done") outcome = answer;
     }
     return outcome;

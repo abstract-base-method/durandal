@@ -43,7 +43,7 @@ test("file and range tools notify the reader only after a successful selection",
   };
   const { invoke } = await toolFixture(t, {
     permissions: { mode: "allow-all" },
-    tools: createTools(undefined, undefined, onRead),
+    tools: createTools({ onRead }).registrations,
   });
   assert.match(await invoke("read_content", { path, startLine: 2, endLine: 3 }), /range/);
   assert.deepEqual(reads, []);

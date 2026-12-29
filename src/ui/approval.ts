@@ -9,6 +9,7 @@ import {
 } from "@earendil-works/pi-tui";
 import { style } from "./style.ts";
 import type { TerminalStatus } from "./terminal-status.ts";
+import { escapeTerminalText } from "./terminal-text.ts";
 
 const { bold, clean, dim } = style;
 
@@ -36,17 +37,25 @@ export async function requestApproval(
   const { path, ...details } = call.arguments;
   const hasPath = typeof path === "string";
   const scopes: { decision: Scope; label: string }[] = [];
-  if (hasPath) {
+  const transfer = call.name === "copy_to_container" || call.name === "extract_container_files";
+  if (hasPath && !transfer) {
     scopes.push({ decision: "session-path", label: "only this path" });
-    if (base) scopes.push({ decision: "allow-from-base", label: `within ${clean(base)}` });
+    if (base)
+      scopes.push({
+        decision: "allow-from-base",
+        label: `within ${clean(escapeTerminalText(base))}`,
+      });
   }
-  scopes.push({ decision: "session-tool", label: "all paths" });
+  scopes.push({
+    decision: "session-tool",
+    label: transfer ? "all containers and paths" : hasPath ? "all paths" : "all calls",
+  });
   let scopeIndex = 0;
   let selected = choices.findIndex((choice: Choice): boolean => choice.decision === "deny");
   let offset = 0;
-  const preview = clean(JSON.stringify(hasPath ? { path, ...details } : details, null, 2)).replace(
-    /\p{Bidi_Control}/gu,
-    (char: string): string => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  const preview = escapeTerminalText(
+    JSON.stringify(hasPath ? { path, ...details } : details, null, 2),
+    true,
   );
   const dialog = {
     capturesViewportInput: true,
@@ -61,13 +70,16 @@ export async function requestApproval(
       const scope = scopes[scopeIndex];
       return [
         style.divider(width),
-        style.warning(bold(`  Allow ${clean(call.name)}?`)) + dim(` · ${agent}`),
+        style.warning(bold(`  Allow ${clean(escapeTerminalText(call.name))}?`)) +
+          dim(` · ${escapeTerminalText(agent)}`),
         ...lines.slice(offset, offset + count).map((s: string): string => `  ${s}`),
         "",
         ...choices.map(({ label }: Choice, i: number): string =>
           style.choice(label, selected === i),
         ),
-        hasPath && scope ? `  Session scope  ${bold(scope.label)} ${dim("· Tab to change")}` : "",
+        scope
+          ? `  Session scope  ${bold(scope.label)}${scopes.length > 1 ? ` ${dim("· Tab to change")}` : ""}`
+          : "",
         dim(`  ↑↓ choose · Enter confirm · Esc deny${more}`),
         style.divider(width),
       ].map((row: string): string => truncateToWidth(row, width));
@@ -76,7 +88,8 @@ export async function requestApproval(
       if (isKeyRelease(data)) return;
       if (matchesKey(data, "escape") || matchesKey(data, "ctrl+c") || matchesKey(data, "ctrl+d"))
         deny();
-      else if (matchesKey(data, "tab") && hasPath) scopeIndex = (scopeIndex + 1) % scopes.length;
+      else if (matchesKey(data, "tab") && scopes.length > 1)
+        scopeIndex = (scopeIndex + 1) % scopes.length;
       else if (matchesKey(data, "up")) selected = (selected + choices.length - 1) % choices.length;
       else if (matchesKey(data, "down")) selected = (selected + 1) % choices.length;
       else if (matchesKey(data, "pageUp"))

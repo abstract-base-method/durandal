@@ -2,7 +2,6 @@ import type { Static } from "@earendil-works/pi-schema";
 import {
   type FileReader,
   rangeSchema,
-  selectLines,
   type ToolContext,
   type ToolExecutionApi,
   type ToolModule,
@@ -19,7 +18,6 @@ export const readContent: ToolModule<typeof rangeSchema, FileReader> = {
     { abortSignal }: ToolContext,
     { conversationId }: ToolExecutionApi,
   ): Promise<string> {
-    const select = (text: string): string => selectLines(text, args).text;
-    return reader.read(args.path, conversationId, abortSignal, select);
+    return reader.read({ kind: "range", ...args }, conversationId, abortSignal);
   },
 };

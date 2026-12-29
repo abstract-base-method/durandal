@@ -1,4 +1,5 @@
 import { randomInt } from "node:crypto";
+import { withAbortSignal } from "@earendil-works/chord/context";
 import {
   type CodemodeDeclaredTool,
   type CodemodeHostCall,
@@ -39,6 +40,13 @@ export async function runScript(
   const sandbox = new CodemodeSandbox({ ...assets(), memoryLimitBytes: 64 * 1024 * 1024 });
   const pending: (() => Promise<void>)[] = [];
   let tail = Promise.resolve();
+  let accepting = true;
+  const controller = new AbortController();
+  const signal = ctx.abortSignal
+    ? AbortSignal.any([ctx.abortSignal, controller.signal])
+    : controller.signal;
+  const callContext = withAbortSignal(signal, ctx);
+  let outstanding = 0;
   const failure = Promise.withResolvers<never>();
   try {
     const run = sandbox.start(code, {
@@ -48,6 +56,9 @@ export async function runScript(
       ...(ctx.abortSignal && { signal: ctx.abortSignal }),
       tools: callable.map(({ name }: ToolRegistration): CodemodeDeclaredTool => ({ name })),
       onCall(call: CodemodeHostCall): void {
+        if (!accepting) {
+          return;
+        }
         // Use call order as the VM reply order, including local argument errors.
         if (call.id > maxCalls) {
           run.deliver(call.id, Date.now(), call.id, {
@@ -57,9 +68,14 @@ export async function runScript(
           return;
         }
         pending.push(async (): Promise<void> => {
-          if (run.finished) return;
-          const outcome = await answer(call, api, ctx);
-          run.deliver(call.id, Date.now(), call.id, outcome);
+          if (!accepting || run.finished) return;
+          outstanding++;
+          try {
+            const outcome = await answer(call, api, callContext);
+            if (accepting && !run.finished) run.deliver(call.id, Date.now(), call.id, outcome);
+          } finally {
+            outstanding--;
+          }
         });
       },
       // The VM has drained its jobs and needs a result to continue. This includes
@@ -75,11 +91,27 @@ export async function runScript(
       },
     });
     const result = await Promise.race([run.result, failure.promise]);
+    const incomplete = outstanding > 0 || pending.length > 0;
+    accepting = false;
+    pending.length = 0;
+    controller.abort(new Error("Script finished while tool calls were pending."));
+    await tail;
     const output = result.output;
     if (!result.ok) output.push({ type: "text", text: result.error.message });
     else if (result.value !== undefined) output.push({ type: "text", text: text(result.value) });
-    return { output, isError: !result.ok };
+    if (incomplete)
+      output.push({
+        type: "text",
+        text: "Script finished with outstanding tool calls; some effects may have occurred.",
+      });
+    return { output, isError: !result.ok || incomplete };
   } finally {
-    await sandbox.close();
+    accepting = false;
+    controller.abort(new Error("Script ended."));
+    try {
+      await tail;
+    } finally {
+      await sandbox.close();
+    }
   }
 }

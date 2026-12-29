@@ -1,4 +1,5 @@
-import { basename } from "node:path";
+import { lstat, realpath } from "node:fs/promises";
+import { basename, join, resolve } from "node:path";
 import { compile, int, lit, obj, str } from "@earendil-works/pi-schema";
 import { runMatcher } from "../core/index.ts";
 import type { Hit, SearchEngine } from "./engine.ts";
@@ -34,30 +35,68 @@ const matchRecord = compile(
   ),
 );
 
+const MAX_FILES = 20_000;
+const MAX_SCAN_BYTES = 16 * 1024 * 1024;
+const MAX_RESULTS = 1_000;
+const MAX_RESULT_BYTES = 4 * 1024 * 1024;
+
 export const ripgrep: SearchEngine = async (directory, { target, pattern }, signal) => {
+  const timeout = AbortSignal.timeout(30_000);
+  const searchSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
   const { root: path } = directory;
   if (target === "name") {
     // rg's file walker omits directories. Match NUL-separated basenames instead.
     const paths: string[] = [];
-    for await (const name of directory.entries(signal)) paths.push(name);
+    let bytes = 0;
+    for await (const name of directory.entries(searchSignal)) {
+      paths.push(name);
+      bytes += Buffer.byteLength(name);
+      if (paths.length > MAX_FILES || bytes > MAX_SCAN_BYTES)
+        throw new Error("Name search exceeds the traversal input limit.");
+    }
     const input = paths.map((p: string): string => basename(p)).join("\0");
-    const output = await run(path, ["--null-data", "-e", pattern, "-"], signal, input);
+    const output = await run(path, ["--null-data", "-e", pattern, "-"], searchSignal, input);
     const names = new Set(output.split("\0"));
-    return paths
-      .filter((p: string): boolean => names.has(basename(p)))
-      .map((path: string): Hit => ({ path }));
+    const hits: Hit[] = [];
+    let resultBytes = 0;
+    for (const path of paths) {
+      if (!names.has(basename(path))) continue;
+      resultBytes += Buffer.byteLength(path);
+      if (hits.length === MAX_RESULTS || resultBytes > MAX_RESULT_BYTES)
+        throw new Error("Search results exceed the configured limit.");
+      hits.push({ path });
+    }
+    return hits;
   }
   // Pass only approved regular files. Keep each argument list well under OS limits.
   const hits: Hit[] = [];
   let batch: string[] = [];
   let bytes = 0;
+  let inputBytes = 0;
+  let scannedBytes = 0;
+  let resultBytes = 0;
   async function searchBatch(): Promise<void> {
-    const output = await run(path, ["--json", "-e", pattern, "--", ...batch], signal);
+    for (const file of batch) {
+      const full = join(path, file.replace(/^\.\//, ""));
+      const stat = await lstat(full);
+      if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1)
+        throw new Error(`Search target is not a singly linked regular file: ${file}`);
+      if (stat.size > 1024 * 1024) throw new Error(`Search file exceeds 1048576 bytes: ${file}`);
+      if ((await realpath(full)) !== resolve(full)) throw new Error(`Search path changed: ${file}`);
+      scannedBytes += stat.size;
+      if (scannedBytes > MAX_SCAN_BYTES) throw new Error("Search scan exceeds 16777216 bytes.");
+    }
+    const output = await run(path, ["--json", "-e", pattern, "--", ...batch], searchSignal);
+    if (Buffer.byteLength(output) > MAX_RESULT_BYTES)
+      throw new Error("Search output exceeds 4194304 bytes.");
     for (const line of output.split("\n")) {
       if (!line) continue;
       const record: unknown = JSON.parse(line);
       if (!matchRecord.check(record)) continue;
       const data = record.data;
+      if (hits.length === MAX_RESULTS) throw new Error("Search results exceed 1000 matches.");
+      resultBytes += Buffer.byteLength(data.path.text) + Buffer.byteLength(data.lines.text);
+      if (resultBytes > MAX_RESULT_BYTES) throw new Error("Search results exceed 4194304 bytes.");
       hits.push({
         path: data.path.text.replace(/^\.\//, ""),
         line: data.line_number,
@@ -67,9 +106,12 @@ export const ripgrep: SearchEngine = async (directory, { target, pattern }, sign
     batch = [];
     bytes = 0;
   }
-  for await (const file of directory.entries(signal, "files")) {
+  for await (const file of directory.entries(searchSignal, "files")) {
     batch.push(`./${file}`);
-    bytes += Buffer.byteLength(file) + 3;
+    const fileBytes = Buffer.byteLength(file) + 3;
+    bytes += fileBytes;
+    inputBytes += fileBytes;
+    if (inputBytes > MAX_SCAN_BYTES) throw new Error("Search input exceeds 16777216 bytes.");
     if (bytes >= 64000 || batch.length >= 512) await searchBatch();
   }
   if (batch.length) await searchBatch();

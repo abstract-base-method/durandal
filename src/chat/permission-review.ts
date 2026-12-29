@@ -1,14 +1,12 @@
+import type { ReviewDecision } from "@durandal/hooks";
 import type { Context } from "@earendil-works/chord/context";
-import { type ClassifierContext, contentText, type Tool } from "@earendil-works/pi-ai";
-import {
-  type Conversation,
-  type HookApi,
-  type ToolHookCall,
-  UserEntry,
-} from "@earendil-works/pi-durable";
+import type { ClassifierContext, Tool } from "@earendil-works/pi-ai";
+import type { Conversation, HookApi, ToolHookCall } from "@earendil-works/pi-durable";
 import { agentId } from "./agent-id.ts";
 import { subscriptionReview } from "./chatgpt-review.ts";
 import type { DecisionTarget } from "./decision-model.ts";
+import type { IntentSnapshot } from "./intent-ledger.ts";
+import { ReviewPromptChanged } from "./model-gateway.ts";
 
 const minimumProbability = 0.95;
 const guidance =
@@ -49,21 +47,18 @@ export async function reviewPermission(
   call: ToolHookCall,
   api: HookApi,
   ctx: Context,
-): Promise<boolean> {
+  snapshot: IntentSnapshot | undefined,
+): Promise<ReviewDecision> {
+  if (!snapshot?.isCurrent()) return { kind: "ask" };
   const { model, callable } = await root.agent(ctx);
+  if (!snapshot.isCurrent()) return { kind: "ask" };
   if (model?.provider !== target.model.provider) throw new Error("Decision provider mismatch.");
   const tool = callable.find((candidate: Tool): boolean => candidate.name === call.name);
-  if (!tool) return false;
+  if (!tool) return { kind: "ask" };
 
-  // Only original user entries from the active root context count, even for child calls.
-  const userRequests: string[] = [];
-  for (const entry of (await root.context(ctx)).entries) {
-    if (!UserEntry.is(entry)) continue;
-    for (const message of entry.model ?? []) {
-      if (message.role === "user") userRequests.push(contentText(message.content));
-    }
-  }
-  if (!userRequests.at(-1)?.trim()) return false;
+  // The caller snapshots only original user entries from the active root context.
+  const userRequests = [...snapshot.userRequests];
+  if (!userRequests.at(-1)?.trim()) return { kind: "ask" };
   const context: ClassifierContext = {
     state: {
       userRequests,
@@ -74,9 +69,36 @@ export async function reviewPermission(
     questions: structuredClone(questions),
   };
   const signal = ctx.abortSignal;
-  if (target.kind === "chatgpt")
-    return subscriptionReview(api.models, target.model, context, minimumProbability, signal);
-  const result = await api.models.classify(target.model, context, signal ? { signal } : {});
+  if (target.kind === "chatgpt") {
+    try {
+      const approved = await subscriptionReview(
+        api.models,
+        target.model,
+        context,
+        minimumProbability,
+        signal,
+      );
+      return approved && snapshot.isCurrent()
+        ? { kind: "allow", isCurrent: snapshot.isCurrent }
+        : { kind: "ask" };
+    } catch (error: unknown) {
+      ctx.abortSignal?.throwIfAborted();
+      if (!snapshot.isCurrent()) return { kind: "ask" };
+      if (error instanceof ReviewPromptChanged) return { kind: "ask" };
+      throw error;
+    }
+  }
+  let result: Awaited<ReturnType<typeof api.models.classify>>;
+  try {
+    result = await api.models.classify(target.model, context, signal ? { signal } : {});
+  } catch (error: unknown) {
+    ctx.abortSignal?.throwIfAborted();
+    if (!snapshot.isCurrent()) return { kind: "ask" };
+    if (error instanceof ReviewPromptChanged) return { kind: "ask" };
+    throw error;
+  }
+  ctx.abortSignal?.throwIfAborted();
+  if (!snapshot.isCurrent()) return { kind: "ask" };
   if (
     result.stopReason !== "stop" ||
     result.provider !== model.provider ||
@@ -95,5 +117,7 @@ export async function reviewPermission(
       throw new Error("Invalid permission decision.");
     if (answer.probability < minimumProbability) lowRisk = false;
   }
-  return lowRisk;
+  return lowRisk && snapshot.isCurrent()
+    ? { kind: "allow", isCurrent: snapshot.isCurrent }
+    : { kind: "ask" };
 }

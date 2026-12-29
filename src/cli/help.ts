@@ -26,12 +26,14 @@ export function help(): string {
 
 ${[command, ...optional].join(" ")}
 ${standalone.join("\n")}
+${command} clean
+  Stop Durandal's shared SearXNG container.
 
 Configuration (later settings override earlier ones)
   Project theme saved by /theme
   $XDG_CONFIG_HOME/durandal/durandal.toml
     Defaults to ~/.config/durandal/durandal.toml
-  ./durandal.toml
+  ./durandal.toml (with --trust-project)
   DURANDAL_CONFIG (file path or inline JSON object)
   DURANDAL_THEME, then command-line flags
 

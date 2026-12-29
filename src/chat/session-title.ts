@@ -38,13 +38,14 @@ export async function requestLabel(
     source.kind === "goal"
       ? JSON.stringify(source.text.slice(0, 6000))
       : sessionExcerpt(source.history);
+  const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(15000)]);
   const result = await models.completeSimple(
     model,
     {
       systemPrompt: source.kind === "goal" ? goalInstructions : instructions,
       messages: [{ role: "user", content, timestamp: Date.now() }],
     },
-    { signal, maxTokens: 128, disableContinuation: true },
+    { signal: requestSignal, maxTokens: 128, disableContinuation: true },
   );
   if (result.stopReason !== "stop") return;
   return contentText(result.content).trim() || undefined;

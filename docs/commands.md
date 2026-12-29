@@ -15,7 +15,7 @@ Brackets mark optional arguments. In a picker, press **Enter** to confirm or **E
 | `/effort [level]`     | Pick a reasoning level or set it directly, e.g. `/effort high`. Levels vary by model.                            | Yes            |
 | `/permissions [mode]` | Pick a [tool access mode](hooks.md#configure-tool-access) or set it for this session, e.g. `/permissions ask`.   | Yes            |
 | `/theme [name]`       | Pick a [theme](setup.md#appearance) or set it directly, e.g. `/theme eldritch`. Changes apply immediately.       | Yes            |
-| `/goal <request>`     | Work until a reviewer confirms completion or reports a blocker.                                                  | Yes            |
+| `/goal <request>`     | Work until a reviewer confirms completion, reports a blocker, or reaches the turn's limits.                      | Yes            |
 | `/skill`, `/skills`   | Browse [Agent Skills](#agent-skills) or type `/skill <name> [request]` to ask for a specific one.                | Yes            |
 | `/agents`             | Browse the agent tree and read child chats. Press **←** to return to the main chat.                              | Yes            |
 | `/new`                | Start a new session. Keep the model and effort, restore launch permissions, and drop session grants and denials. | No             |
@@ -40,9 +40,11 @@ Restart Durandal and type `/skill` or `/skills` anywhere in a prompt to see regi
 
 Pressing **Enter** on `/skills` alone still opens the skill picker. Agents can also choose a skill when a normal request matches its description.
 
-Durandal scans `.agents/skills/<name>/SKILL.md` in the launch directory and `~/.agents/skills/<name>/SKILL.md` at startup. A valid project skill wins over a personal skill with the same name. Use the [Agent Skills format](https://agentskills.io/specification): the name must match the directory, and the description should say when to use the skill. Durandal skips invalid or unreadable entries, Git-ignored paths, symlinks, and frontmatter that does not fit in the first 64 KiB.
+Durandal automatically scans `.agents/skills/<name>/SKILL.md` in the project and `~/.agents/skills/<name>/SKILL.md` at startup. A valid project skill wins over a personal skill with the same name. Use the [Agent Skills format](https://agentskills.io/specification). The name must match the directory, and the description should say when to use the skill. Durandal skips invalid or unreadable entries, Git-ignored paths, symlinks, and frontmatter that does not fit in the first 64 KiB.
 
-When `read_file` is enabled, the model receives each skill's name, description, and absolute path, not its instructions. The agent reads the full file on demand and resolves relative references such as `references/checklist.md` from the skill directory. Reads and other tools follow [normal permissions](hooks.md#configure-tool-access), so a personal skill outside the project normally requires approval to read. The experimental `allowed-tools` field grants no permissions, and Durandal never runs bundled scripts automatically.
+Skill discovery examines at most 4,096 directory entries and 256 skill candidates per scope, with a 30-second deadline.
+
+The model receives each discovered skill's name, description, and absolute path. When file tools are enabled, the agent can read a cataloged `SKILL.md` on demand without an approval prompt, including personal skills outside the project. It resolves relative references such as `references/checklist.md` from the skill directory. Referenced resources and other tool operations follow [normal permissions](hooks.md#configure-tool-access). The experimental `allowed-tools` field grants no permissions, and Durandal never runs bundled scripts automatically.
 
 ### While Durandal is working
 
@@ -89,6 +91,8 @@ Some terminals, such as Rex, also show whether Durandal is working, waiting for 
 
 ## Command-line options
 
+Run `durandal clean` to stop and remove Durandal's shared [SearXNG container](tools.md#search) on Docker or Podman. This command leaves configured servers and unrelated containers running. It works without a chat session or model credentials.
+
 Run `durandal` from your project directory. For example, start or resume `retry-fix` with manual approval:
 
 ```sh
@@ -104,6 +108,7 @@ Flags override [configuration files and environment settings](setup.md#configure
 | `-m`, `--model <provider/id>`           | Start with a model from `durandal --list`.                                                                |
 | `-s`, `--session <name>`                | Start or resume a named session.                                                                          |
 | `--permissions <mode>`                  | Set the launch permission mode (default: `by-tool`).                                                      |
+| `--trust-project`                       | Load project configuration, including permission rules and custom palettes.                               |
 | `--tool <name>=<rule>`                  | Set a [tool rule](hooks.md#configure-tool-access) in `by-tool` mode. Repeat for other tools.              |
 | `--decision-model <provider/id>`        | Skip the picker and set the review model for [intelligent permissions](hooks.md#intelligent-permissions). |
 | `--max-concurrent-completions <count>`  | Limit simultaneous model calls. Use a positive integer (default: `10`).                                   |

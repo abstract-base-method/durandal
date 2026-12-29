@@ -19,7 +19,14 @@ test("the standalone CLI works outside the checkout without a runtime", (t: Test
 
   const help = execFileSync(executable, ["--help"], options).toString();
   assert.match(help, /^durandal --list$/m);
+  assert.match(help, /^durandal clean$/m);
   assert.doesNotMatch(help, /npm run/);
+
+  const clean = execFileSync(executable, ["clean"], {
+    ...options,
+    env: { ...options.env, DURANDAL_CONFIG: "{invalid" },
+  });
+  assert.match(clean.toString(), /No running Durandal SearXNG container/);
 
   writeFileSync(join(cwd, ".env"), "DURANDAL_THEME=unknown\n");
   const list = spawnSync(executable, ["--list"], { ...options, encoding: "utf8" });

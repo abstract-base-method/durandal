@@ -1,9 +1,10 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
+import { searchImage, searchStart } from "../src/tools/web/search/container.ts";
 import { temporaryProject } from "./temporary-project.ts";
 
-type State = "online" | "offline" | "stalled";
+type State = "online" | "offline" | "stalled" | "privileged" | "shared-tmpfs" | "executable-tmpfs";
 
 // Use real child processes with an isolated PATH. No test can reach a local daemon.
 export async function containerFixture(t: TestContext): Promise<{
@@ -29,12 +30,23 @@ export async function containerFixture(t: TestContext): Promise<{
         .map((line: string): unknown => JSON.parse(line));
     },
     async install(engine: "docker" | "podman", state: State = "online"): Promise<void> {
+      if (state === "privileged" || state === "shared-tmpfs" || state === "executable-tmpfs")
+        await writeFile(join(bin, `${engine}-searxng`), "");
+      const required =
+        state === "executable-tmpfs" ? "rw,exec,nosuid,nodev" : "rw,noexec,nosuid,nodev";
+      const propagation = state === "shared-tmpfs" ? "rshared" : "rprivate";
+      const tmpfs = engine === "podman" ? `${required},${propagation},tmpcopyup` : required;
       await writeFile(
         join(bin, engine),
         `#!${process.execPath}
-import { appendFileSync, copyFileSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { setTimeout } from "node:timers/promises";
 const args = process.argv.slice(2);
+const fullId = "012345abcdef".repeat(5) + "0123";
+const isPodman = "${engine}" === "podman";
+const imageId = (isPodman ? "" : "sha256:") + "a".repeat(64);
+const tmpfs = ${JSON.stringify(tmpfs)};
+const searxng = ${JSON.stringify(join(bin, `${engine}-searxng`))};
 appendFileSync(${JSON.stringify(log)}, JSON.stringify(["${engine}", ...args]) + "\\n");
 switch (args[0]) {
   case "info":
@@ -45,8 +57,55 @@ switch (args[0]) {
       process.exitCode = 1;
     }
     break;
-  case "ps": console.log("abc123  sandbox  alpine  Up"); break;
-  case "run": console.log("abc123"); break;
+  case "ps":
+    if (args.includes("label=io.durandal.service=searxng")) {
+      console.log("feedfeedfeed durandal-searxng-other");
+      if (existsSync(searxng)) console.log(fullId + " durandal-searxng");
+    } else console.log("abc123  sandbox  alpine  Up");
+    break;
+  case "run":
+    if (args.includes("durandal-searxng")) {
+      writeFileSync(searxng, "", { flag: "wx" });
+      console.log(fullId);
+    } else console.log("abc123");
+    break;
+  case "port":
+    console.error("runtime warning");
+    console.log("127.0.0.1:45678");
+    break;
+  case "inspect":
+    const template = args[args.indexOf("--format") + 1];
+    if (!template.startsWith(isPodman ? "{{.ID}}" : "{{.Id}}") || template.includes(".HostConfig.Mounts"))
+      throw new Error("Unsupported inspect template");
+    if (args.includes("image")) {
+      console.log([imageId, JSON.stringify([${JSON.stringify(searchImage)}])].join("\\n"));
+    } else {
+      console.log([
+        fullId,
+        isPodman ? "durandal-searxng" : "/durandal-searxng",
+        ${JSON.stringify(searchImage)},
+        imageId,
+        ${state === "privileged" ? '"true"' : '"false"'},
+        JSON.stringify(["/bin/sh"]),
+        JSON.stringify(["-ec", ${JSON.stringify(searchStart)}]),
+        JSON.stringify({ "io.durandal.service": "searxng" }),
+        JSON.stringify([]),
+        JSON.stringify(isPodman ? [] : [{ Type: "tmpfs", Destination: "/etc/searxng" }, { Type: "tmpfs", Destination: "/var/cache/searxng" }]),
+        "null",
+        JSON.stringify("bridge"),
+        JSON.stringify({
+          "/etc/searxng": tmpfs,
+          "/var/cache/searxng": tmpfs,
+        }),
+        JSON.stringify({ "8080/tcp": [{ HostIp: "127.0.0.1", HostPort: "45678" }] }),
+        JSON.stringify(isPodman ? [] : null),
+        JSON.stringify(isPodman ? [] : null),
+        JSON.stringify(isPodman ? [] : null),
+        JSON.stringify(isPodman ? "private" : null),
+        JSON.stringify(isPodman ? "shareable" : "private"),
+      ].join("\\n"));
+    }
+    break;
   case "cp": {
     const [source, dest] = args.slice(2);
     const payload = ${JSON.stringify(join(bin, "payload"))};
@@ -61,7 +120,10 @@ switch (args[0]) {
     } else copyFileSync(payload, dest);
     break;
   }
-  case "stop": console.log(args.at(-1)); break;
+  case "stop":
+    if (args.at(-1) === fullId) unlinkSync(searxng);
+    console.log(args.at(-1));
+    break;
   case "exec":
     console.log("stdout text");
     console.error("stderr text");

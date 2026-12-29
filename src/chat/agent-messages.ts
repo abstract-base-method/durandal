@@ -6,6 +6,7 @@ import {
   ConversationIdle,
 } from "@earendil-works/pi-durable";
 import { agentId } from "./agent-id.ts";
+import { createSyntheticInput } from "./synthetic-input.ts";
 
 export interface Member {
   conversation: Conversation;
@@ -41,11 +42,9 @@ export async function deliver(
     try {
       await member.conversation.submit(
         {
-          type: "input",
-          content: `[${action} from agent ${from}] ${message}`,
+          ...createSyntheticInput(message, from, action),
           whenBusy: "steer",
           whenIdle: "reject",
-          entry: { kind: "durandal.message" },
         },
         ctx,
       );

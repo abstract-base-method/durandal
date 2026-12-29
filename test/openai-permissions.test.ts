@@ -12,8 +12,8 @@ import {
 } from "@earendil-works/pi-ai";
 import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
-import { MemoryStorage } from "@earendil-works/pi-durable";
 import type { Chat } from "../src/chat/session.ts";
+import { SessionStore } from "../src/chat/session-store.ts";
 import { openChat } from "../src/chat.ts";
 import { fauxUse } from "./faux-models.ts";
 import { temporaryProject } from "./temporary-project.ts";
@@ -65,13 +65,14 @@ async function fixture(
   const decide: NonNullable<Provider["classify"]> = (model, context, options) =>
     classify(model, context, { ...options, fetch, maxRetries: 0 });
   models.registerNativeProvider({ ...provider, streamSimple, classify: decide });
-  const chat = await openChat(new MemoryStorage(), models, {
+  const project = await temporaryProject(t);
+  const chat = await openChat(new SessionStore("test", project), models, {
     model: "openai/gpt-4.1-mini",
     decisionModel,
     permissions: { mode },
   });
   t.after((): Promise<void> => chat.close());
-  const path = join(await temporaryProject(t), "note");
+  const path = join(project, "note");
   return {
     chat,
     credentials,

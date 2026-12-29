@@ -3,9 +3,18 @@ import { existsSync } from "node:fs";
 import { readFile, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
+import { setTimeout } from "node:timers/promises";
 import type { Approval } from "@durandal/hooks/decision";
+import type { Context } from "@earendil-works/chord/context";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
-import { MemoryStorage, type ToolHookCall } from "@earendil-works/pi-durable";
+import {
+  defineTool,
+  MemoryStorage,
+  type ToolExecutionApi,
+  type ToolExecutionResult,
+  type ToolHookCall,
+} from "@earendil-works/pi-durable";
+import { obj } from "@earendil-works/pi-schema";
 import { openChat } from "../src/chat.ts";
 import { fauxModels, fauxUse } from "./faux-models.ts";
 import { temporaryProject } from "./temporary-project.ts";
@@ -218,4 +227,93 @@ test("script session decisions skip matching prompts and preserve individual res
   ]);
   assert.equal(await readFile(join(project, "a"), "utf8"), "first");
   assert.equal(await readFile(join(project, "b"), "utf8"), "second");
+});
+
+test("a change to ask invalidates queued policy approval but preserves an explicit approval", async (t: TestContext): Promise<void> => {
+  const project = await temporaryProject(t);
+  const { chat, request } = await toolFixture(t, {
+    permissions: { mode: "by-tool", rules: new Map([["write_file", "allow"]]) },
+  });
+  const file = join(project, "note");
+  chat.permissions.prompt = async (): Promise<"once"> => {
+    chat.permissions.setMode("ask");
+    return "once";
+  };
+  const result = await request("use", {
+    calls: [
+      { name: "write_file", args: { path: file, content: "not approved" } },
+      { name: "create_directory", args: { path: join(project, "dir") } },
+    ],
+  });
+  assert.match(result, /Permission denied for write_file/);
+  assert.equal(existsSync(file), false);
+  assert.equal(existsSync(join(project, "dir")), true);
+});
+
+test("a script finishing with pending calls drains cancellation before the next wrapper", {
+  timeout: 5000,
+}, async (t: TestContext): Promise<void> => {
+  const { models, faux } = fauxModels();
+  const events: string[] = [];
+  const quick = defineTool({
+    name: "quick",
+    description: "Quick result",
+    parameters: obj({}),
+    async execute(): Promise<ToolExecutionResult> {
+      events.push("quick");
+      return { output: [{ type: "text", text: "quick" }] };
+    },
+  });
+  const slow = defineTool({
+    name: "slow",
+    description: "Slow result",
+    parameters: obj({}),
+    async execute(
+      _args: object,
+      _api: ToolExecutionApi,
+      ctx: Context,
+    ): Promise<ToolExecutionResult> {
+      events.push("slow:start");
+      try {
+        await setTimeout(200, undefined, { signal: ctx.abortSignal });
+      } catch {
+        events.push("slow:abort");
+        await setTimeout(30);
+      } finally {
+        events.push("slow:end");
+      }
+      return { output: [{ type: "text", text: "slow" }] };
+    },
+  });
+  const later = defineTool({
+    name: "later",
+    description: "Later result",
+    parameters: obj({}),
+    async execute(): Promise<ToolExecutionResult> {
+      events.push("later");
+      return { output: [{ type: "text", text: "later" }] };
+    },
+  });
+  const chat = await openChat(new MemoryStorage(), models, {
+    tools: [quick, slow, later],
+    permissions: { mode: "allow-all" },
+  });
+  t.after((): Promise<void> => chat.close());
+  faux.setResponses([
+    fauxAssistantMessage(
+      [
+        fauxToolCall("use", {
+          code: "return await Promise.race([tools.quick({}), tools.slow({})])",
+        }),
+        fauxUse("later", {}),
+      ],
+      { stopReason: "toolUse" },
+    ),
+    fauxAssistantMessage("done"),
+  ]);
+  await chat.send("Run script");
+  assert.equal(events[0], "quick");
+  assert.equal(events.at(-1), "later");
+  if (events.includes("slow:start"))
+    assert.ok(events.indexOf("slow:end") < events.indexOf("later"));
 });

@@ -14,7 +14,7 @@ import {
 import { readAgents } from "./agent-archive.ts";
 import { type ActiveSession, createRuntime, type Runtime } from "./harness.ts";
 import { history } from "./history.ts";
-import { annotation, instruct, instructions } from "./instructions.ts";
+import { annotation, instructions, recordInstructions } from "./instructions.ts";
 import type { Line } from "./line.ts";
 import { ModelSelection } from "./model-selection.ts";
 import type { ChatOptions } from "./options.ts";
@@ -93,7 +93,7 @@ export class ChatConversation {
       { extensions: null, tools: null, modelTools: null, instructions, ...this.selection.current },
       ctx,
     );
-    await instruct(root, root.id, this.runtime.timeline.launch, "launch");
+    await recordInstructions(root, [this.runtime.timeline.launch], "launch");
     const live = await harness.watchDoc(LiveDoc, root.id, ctx);
     if (!live) throw new Error("Missing conversation state.");
     live.start(async (call: WatchCall<Readonly<LiveState>>): Promise<void> => {
@@ -139,7 +139,7 @@ export class ChatConversation {
     const { root } = this;
     if (!root) return;
     await root.reset(undefined, ctx);
-    await instruct(root, root.id, this.runtime.timeline.launch, "reset");
+    await recordInstructions(root, [this.runtime.timeline.launch], "reset");
   }
 
   async close(): Promise<void> {

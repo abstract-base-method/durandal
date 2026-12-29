@@ -12,7 +12,8 @@ import type {
 import { agentId } from "./agent-id.ts";
 import { deliver, type Member } from "./agent-messages.ts";
 import { agentTask } from "./agent-task.ts";
-import { instruct, instructions } from "./instructions.ts";
+import { instructions, recordInstructions } from "./instructions.ts";
+import { createSyntheticInput } from "./synthetic-input.ts";
 import type { Timeline } from "./timeline.ts";
 
 type Launch = Extract<AgentRequest, { action: "spawn" | "launch" }>;
@@ -113,12 +114,11 @@ export class Agents {
         },
         ctx,
       );
-      await instruct(child, child.id, this.timeline.launch, "launch");
+      await recordInstructions(child, [this.timeline.launch], "launch", ctx);
       const id = agentId(child.id);
       const input = await child.submit(
         {
-          type: "input",
-          content: request.task,
+          ...createSyntheticInput(request.task, from, "launch"),
           ...(owner && { notify: { taskId: owner, key: "answer" } }),
         },
         ctx,

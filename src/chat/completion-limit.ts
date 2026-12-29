@@ -92,5 +92,9 @@ export function limitCompletions(models: Models, limit: number = 10): Models {
     limited(args[2]?.signal, (): Promise<AssistantMessage> => models.completeSimple(...args));
   wrapped.classify = (...args: Parameters<Models["classify"]>): Promise<ClassifierResult> =>
     limited(args[2]?.signal, (): Promise<ClassifierResult> => models.classify(...args));
+  wrapped.fetchDeferred = (
+    ...args: Parameters<Models["fetchDeferred"]>
+  ): Promise<AssistantMessage> =>
+    limited(args[2]?.signal, (): Promise<AssistantMessage> => models.fetchDeferred(...args));
   return wrapped;
 }

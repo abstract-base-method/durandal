@@ -2,6 +2,7 @@ import { styleText } from "node:util";
 import { Markdown, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import type { Line, ToolLine } from "../chat/line.ts";
 import { style } from "./style.ts";
+import { escapeTerminalText } from "./terminal-text.ts";
 
 const { accent, bold, clean, dim } = style;
 
@@ -28,9 +29,10 @@ export function markdown(text: string): Markdown {
 
 export function message(line: Exclude<Line, ToolLine>): (width: number) => string[] {
   const { role, text } = line;
-  if (line.role === "developer") {
+  if (line.role === "developer" || line.role === "service") {
     const agent = line.agent === "root" ? "" : `${line.agent} · `;
-    const note = clean(`${agent}instructed by ${line.path}`);
+    const text = line.role === "developer" ? `durandal informed by ${line.path}` : line.text;
+    const note = escapeTerminalText(`${agent}${text}`);
     return (width: number): string[] =>
       wrapTextWithAnsi(note, width).map((row: string): string => dim(`   ${row}`));
   }

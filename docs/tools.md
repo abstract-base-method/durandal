@@ -53,6 +53,10 @@ Use an absolute `path` or a path relative to the directory where you started Dur
 
 By default, `list_directory` and `search_directory` inspect direct children. Set `recursive` to `true` to traverse the tree, or set `maxDepth` to limit traversal. Direct children have depth `1`. Search uses ripgrep when available and falls back to JavaScript regular expressions.
 
+File reads and writes are capped at 1 MiB, and range reads may scan up to 16 MiB. Directory traversal permits up to 4,096 children per directory, 20,000 entries, 32 levels, and 30 seconds. Searches permit up to 1,000 matches and 16 MiB of scanned file data. Directory and search results must fit within 4 MiB of serialized output. The JavaScript fallback runs regex matching in a worker with a 100 ms match timeout. Operations exceeding a limit report an error.
+
+File writes stage changes privately and install them atomically, preserving ordinary file modes and ownership. Regular file reads and writes require a single hard link, and they validate the parent directory and file identity before accessing the contents. Built-in file tools reserve `.durandal` paths for live session storage. Portable pathname operations still have a narrow race window if another process can replace directories or filenames concurrently.
+
 Line numbers start at `1`. Both endpoints are inclusive. Reversed or out-of-bounds ranges fail. For example, the following `read_content` arguments select three lines:
 
 ```json
@@ -62,6 +66,42 @@ Line numbers start at `1`. Both endpoints are inclusive. Reversed or out-of-boun
   "endLine": 3
 }
 ```
+
+## Web
+
+Both tools ask for [permission](hooks.md#configure-tool-access) by default and share the [web domain rules](setup.md#web-access). Treat search snippets, page text and answers about pages as untrusted data.
+
+### Search
+
+`web_search` requires a `query`. It returns a JSON array of unique results in server order, each with `url`, `title`, `snippet` and an optional `publishedDate`. The optional `limit` applies after filtering and defaults to 5 (range 1–20).
+
+```json
+{ "name": "web_search", "args": { "query": "SearXNG releases", "freshness": "week", "limit": 3 } }
+```
+
+Set `freshness` to `hour`, `day`, `week`, `month` (30 days) or `year` (365 days). Durandal checks publication dates locally and excludes missing, invalid and future dates when you request a cutoff. It treats dates without a time zone as UTC. If no results qualify, it also checks SearXNG's news category with the same cutoff. Omit `freshness` to include undated results.
+
+Durandal prefers the configured SearXNG server. Otherwise, search is available when startup detects Docker or Podman. Authorization for `web_search` includes starting the managed search service, and Durandal records each launch in the timeline. The service uses a [pinned SearXNG image](https://github.com/searxng/searxng/pkgs/container/searxng/1848170228?tag=2026.12.26-34c191342) and a dynamically assigned port on `127.0.0.1`. Durandal checks the container's identity and configuration before reusing it or stopping it with `durandal clean`. The service has no host directory mounts.
+
+### Read or query a page
+
+`web_get` accepts a public HTTP(S) URL. With just `url`, the caller receives the text directly. HTML pages become readable text with links. Durandal does not execute page scripts. Add `query` to make a separate request to the calling agent's current model. That request includes the question, final URL and page excerpt. It has no tools or chat history. The caller receives the answer alone. The extra model call can incur provider charges.
+
+```json
+{ "name": "web_get", "args": { "url": "https://docs.searxng.org/dev/search_api.html" } }
+```
+
+```json
+{
+  "name": "web_get",
+  "args": {
+    "url": "https://docs.searxng.org/dev/search_api.html",
+    "query": "Which output formats are supported?"
+  }
+}
+```
+
+GET accepts text, JSON and XML responses up to 2 MiB. Both modes use at most the first 48 KiB of extracted text and mark truncation. Durandal follows up to five redirects, checks each destination and rejects URLs containing credentials or resolving to nonpublic addresses.
 
 ## Interactive questions
 
@@ -86,7 +126,7 @@ To run two reviews concurrently, call `launch` twice, then call `wait` with each
 
 ## Containers
 
-Durandal checks for Docker, then Podman, at startup. If neither runtime is available, the model cannot call container tools. If policy disables all container tools at startup, Durandal skips discovery. Both `/new` and `/clear` reuse the tools discovered at launch. Restart Durandal with container access enabled to run discovery again.
+Durandal checks for Docker, then Podman, at startup. If neither runtime is available, the model cannot call container tools. Durandal skips this check when policy disables all container tools and web search is disabled or uses a configured server. Both `/new` and `/clear` reuse the tools discovered at launch. Restart Durandal with container access enabled to run discovery again.
 
 | Tool                      | Required arguments            | Behavior                                                                                                               |
 | ------------------------- | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------- |

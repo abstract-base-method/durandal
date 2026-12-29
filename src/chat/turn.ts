@@ -6,12 +6,15 @@ import { GoalSteering, goalInput } from "./goal-steering.ts";
 import type { ActiveSession } from "./harness.ts";
 import type { Prompt } from "./session.ts";
 import { setupHint } from "./setup-hint.ts";
+import { goalEvent } from "./timeline.ts";
+import { TurnBudgetExceeded } from "./turn-budget.ts";
 
 type Turn = Prompt | { kind: "resume" } | { kind: "new" };
 
 interface ActiveTurn {
   controller: AbortController;
   phase: "responding" | "reviewing";
+  admitted: boolean;
   steering?: GoalSteering;
 }
 
@@ -35,19 +38,29 @@ export class TurnRunner {
     const active = this.current;
     if (!active?.steering || active.controller.signal.aborted || !text.trim()) return false;
     active.steering.push(text);
+    this.conversation.runtime.intent.queue();
     return true;
   }
 
   async abort(): Promise<void> {
     this.current?.controller.abort(new Error("Response interrupted."));
-    await this.conversation.root?.abort(ctx);
+    await this.conversation.root?.abort(ctx, { background: true });
   }
 
   async run(turn: Turn): Promise<void> {
     if (this.current) throw new Error("A turn is already running.");
-    const active: ActiveTurn = { controller: new AbortController(), phase: "responding" };
-    if (turn.kind === "goal") active.steering = new GoalSteering();
+    const active: ActiveTurn = {
+      controller: new AbortController(),
+      phase: "responding",
+      admitted: false,
+    };
+    if (turn.kind === "goal")
+      active.steering = new GoalSteering(turn.text, {
+        admitted: (): void => this.conversation.runtime.intent.admitted(),
+        failed: (): void => this.conversation.runtime.intent.failedAdmission(),
+      });
     this.current = active;
+    if (turn.kind !== "resume" && turn.kind !== "new") this.conversation.runtime.intent.reset();
     const { selection } = this.conversation;
     try {
       if (turn.kind === "new") {
@@ -57,6 +70,7 @@ export class TurnRunner {
       }
       await this.conversation.runtime.decision.ensure();
       if (turn.kind === "resume") {
+        active.admitted = true;
         await this.conversation.root?.waitForIdle(ctx);
         return;
       }
@@ -68,23 +82,37 @@ export class TurnRunner {
       const { signal } = active.controller;
       const { steering } = active;
       if (!steering) {
-        await this.submit(session, { type: "input", content: turn.text }, signal);
+        await this.submit(session, { type: "input", content: turn.text }, active);
         return;
       }
+      let reviewsRemaining = this.conversation.runtime.goalReviewLimit;
       let next: InputSubmissionDraft | undefined = goalInput(turn.text, "start");
       while (next) {
-        await this.submit(session, next, signal, steering);
+        await this.submit(session, next, active, steering);
         next = steering.take();
         if (!next) {
+          if (reviewsRemaining === 0) throw new TurnBudgetExceeded();
+          reviewsRemaining -= 1;
           active.phase = "reviewing";
           this.conversation.runtime.timeline.changed?.();
-          const review = await reviewGoal(session.harness, session.root, turn.text, signal);
+          const review = await reviewGoal(
+            session.harness,
+            session.root,
+            steering.reviewEvidence(),
+            signal,
+          );
           active.phase = "responding";
           // A verdict on a snapshot taken before new steering is no longer current.
           next = steering.take() ?? reviewInput(review);
         }
         if (next) await selection.apply(session.root);
       }
+    } catch (error: unknown) {
+      if (active.admitted) {
+        // A host callback can fail after admission while durable work is still running.
+        await this.conversation.root?.abort(ctx, { background: true }).catch((): void => {});
+      }
+      throw error;
     } finally {
       delete active.steering;
       try {
@@ -99,11 +127,22 @@ export class TurnRunner {
   private async submit(
     { root, agents }: ActiveSession,
     draft: InputSubmissionDraft,
-    signal: AbortSignal,
+    active: ActiveTurn,
     steering?: GoalSteering,
   ): Promise<void> {
+    const { signal } = active.controller;
     signal.throwIfAborted();
     const input = await root.submit({ ...draft, whenBusy: "reject" }, ctx);
+    active.admitted = true;
+    if (!draft.entry) this.conversation.runtime.intent.accepted();
+    else if (draft.entry.kind === goalEvent.kind) {
+      const data = draft.entry.data;
+      if (data !== null && typeof data === "object" && !Array.isArray(data)) {
+        const { goal } = data;
+        if (goal === "start") this.conversation.runtime.intent.accepted();
+        if (goal === "steer") this.conversation.runtime.intent.admitted();
+      }
+    }
     this.conversation.store?.record();
     if (draft.entry) this.conversation.runtime.timeline.changed?.();
     steering?.start(root);

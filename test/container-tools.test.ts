@@ -186,6 +186,7 @@ test("boot skips fully denied platforms and registers only permitted tools", asy
   });
   assert.match(await disabled.invoke("list_containers", {}), /use is not available/);
   const rules = [
+    "web_search",
     "list_containers",
     "launch_container",
     "exec_container",

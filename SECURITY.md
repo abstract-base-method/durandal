@@ -6,12 +6,12 @@ Durandal runs with the privileges of the user who starts it. **Tool permissions 
 
 Protect the user's files, credentials, private conversations, container workloads, and ability to make an informed approval decision.
 
-| Boundary                    | What can go wrong                                                                                                                                                                                                                                 |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Project → startup           | A checkout can supply `durandal.toml` that overrides user settings, including permissions. Review it before launch. `durandal --permissions ask` overrides the configured mode. See [configuration precedence](docs/setup.md#configure-durandal). |
-| Project or provider → agent | `AGENTS.md`, skill metadata and instructions, file contents, tool output, model replies, and agent messages can steer calls. None constitutes user approval. A goal review is feedback, not a grant.                                              |
-| Agent → host                | An apparently local path can resolve outside the project. A container command can access mounted data or affect an existing workload. The launch directory is a policy reference point, not a filesystem jail.                                    |
-| Session → provider or disk  | Prompts and tool results can reach the selected provider. `.durandal/` stores conversations and results in plain text. Keep it out of version control. Git ignore rules are not a confidentiality boundary.                                       |
+| Boundary                    | What can go wrong                                                                                                                                                                                                                            |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Project → startup           | Durandal automatically reads applicable `AGENTS.md` guidance and discovers skills. `--trust-project` additionally loads project configuration, including permission rules. See [configuration precedence](docs/setup.md#configure-durandal). |
+| Project or provider → agent | `AGENTS.md`, skill metadata and instructions, file contents, tool output, model replies, and agent messages can steer calls. None constitutes user approval. A goal review is feedback, not a grant.                                         |
+| Agent → host                | An apparently local path can resolve outside the project. A container command can access mounted data or affect an existing workload. The launch directory is a policy reference point, not a filesystem jail.                               |
+| Session → provider or disk  | Prompts and tool results can reach the selected provider. `.durandal/` stores conversations and results in plain text. Keep it out of version control. Git ignore rules are not a confidentiality boundary.                                  |
 
 The local application, its dependencies, and in-process hooks and custom tools are trusted code. A hook can perform I/O independently of tool dispatch. Tool policy does not constrain that code, protect against a compromised host, or undo data disclosure after a call runs.
 
@@ -22,20 +22,21 @@ Trace one concrete request from input to side effect and back through the [sessi
 ### Authorization and concurrency
 
 - Validate untrusted input at the boundary. Check the **final** arguments after `preTool` edits in the [permission hook](src/hooks/permissions.ts). The approval dialog must identify the requesting agent and show the arguments that will execute. Hiding a tool from the model is not enforcement.
-- Default to `ask` except for [local reads and questions](docs/hooks.md#configure-tool-access). If approval is required but the prompt is unavailable, cancelled, or denied, do not execute. Policy and session denials override allowances. Never turn a question response or agent message into a grant.
+- Default to `ask` except for [local reads and questions](docs/hooks.md#configure-tool-access). If approval is required but the prompt is unavailable, cancelled, or denied, do not execute. Policy and session denials override allowances. Derive user intent from actual user input and steering. Require explicit approval for sensitive operations under intelligent permissions.
 - Preserve [grant scope](docs/hooks.md#session-grants): one tool, the selected target scope, and the active session. Agents share grants. `/clear` retains them; `/new` drops them and restores launch policy. Switching to `ask` does not revoke grants.
-- Keep tool execution sequential within each conversation. Children can overlap. Recheck decisions after waiting for another approval, and test cancellation and policy changes while a prompt is open.
+- Keep tool execution sequential within each conversation, including cancellation and nested-task cleanup. Children can overlap. Recheck automatic decisions immediately before dispatch, including the policy and user intent that authorized them. Test cancellation and policy changes while a prompt is open.
 
 ### Files and containers
 
 - Resolve host paths against the launch directory before checking scope. Review absolute paths, `..`, symlinked parents, and destinations that do not exist yet. Block approval if a resolved target changes while waiting. Rechecking is not an atomic guarantee against concurrent filesystem changes.
 - Container launches must not accept host mounts. Keep the host side of each copy in the top-level `path`. Apply the same approval policy as other tools and enforce Git ignore rules in both directions even when a copy is automatically approved. Never pass a host directory to `cp` or let an extraction write unchecked paths into the project.
-- Review [container tools](docs/tools.md#containers) independently. Denying launch does not prevent `exec_container` from running in an existing container. Existing containers may already have access to host data. Preserve loopback port binding. A client timeout does not guarantee the process stopped.
+- Review [container tools](docs/tools.md#containers) independently. Existing containers may already have access to host data. Preserve loopback port binding. Managed web search also requires permission to launch its pinned service image. Verify the service identity and search destination, and account for cancellation of runtime clients while container commands may continue.
 
 ### Disclosure and presentation
 
 - Trace sensitive data through provider requests, partial and final replies, child timelines, diagnostics, and session storage. Redacting the terminal alone does not redact stored or transmitted data. Keep credentials out of prompts, errors, logs, and test fixtures.
 - Check that untrusted text, including filenames and command output, cannot use terminal control characters or misleading formatting to disguise the target or imitate an approval prompt.
+- Bound model requests, tool activity, delegation, filesystem input, search results, and persisted output. Verify denial and cancellation paths, including background provider requests and nested tools.
 
 ## Verify the boundary
 

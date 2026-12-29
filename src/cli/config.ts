@@ -31,7 +31,11 @@ function readLayer(base: Config, source: Source): Config {
   }
 }
 
-export function loadConfig(env: NodeJS.ProcessEnv, cwd: string): Config {
+export function loadConfig(
+  env: NodeJS.ProcessEnv,
+  cwd: string,
+  trustProject: boolean = false,
+): Config {
   const { XDG_CONFIG_HOME, HOME, DURANDAL_CONFIG } = env;
   const root =
     XDG_CONFIG_HOME && isAbsolute(XDG_CONFIG_HOME)
@@ -41,7 +45,8 @@ export function loadConfig(env: NodeJS.ProcessEnv, cwd: string): Config {
     {},
     { kind: "file", path: join(root, "durandal", "durandal.toml"), optional: true },
   );
-  const local = readLayer(user, { kind: "file", path: join(cwd, "durandal.toml"), optional: true });
+  const projectSource = { kind: "file", path: join(cwd, "durandal.toml"), optional: true } as const;
+  const local = trustProject ? readLayer(user, projectSource) : user;
   if (!DURANDAL_CONFIG) return local;
   return DURANDAL_CONFIG.trimStart().startsWith("{")
     ? readLayer(local, { kind: "inline", json: DURANDAL_CONFIG })

@@ -9,7 +9,7 @@ import {
   type TranscriptContext,
 } from "@earendil-works/pi-ai";
 import { MemoryStorage, type ToolHookCall } from "@earendil-works/pi-durable";
-import { compile, obj, str } from "@earendil-works/pi-schema";
+import { compile, lit, obj, str } from "@earendil-works/pi-schema";
 import type { Line, ToolLine } from "../src/chat/line.ts";
 import { openChat } from "../src/chat.ts";
 import { fauxModels, fauxUse } from "./faux-models.ts";
@@ -24,14 +24,17 @@ test("a tool round finishes each call before the next, including after a failed 
   await writeFile(path, "first\nsecond\n");
   const { models, faux } = fauxModels();
   const events: string[] = [];
+  const states: string[] = [];
   const chat = await openChat(new MemoryStorage(), models, {
     permissions: { mode: "allow-all" },
     hooks: {
-      preTool(call: ToolHookCall): undefined {
-        events.push(`start ${call.name}`);
+      async preTool(call: ToolHookCall): Promise<undefined> {
+        assert.equal(await readFile(path, "utf8"), "first\nsecond\n");
+        events.push(`prepare ${call.name}`);
       },
-      postTool(call: ToolHookCall): undefined {
+      async postTool(call: ToolHookCall): Promise<undefined> {
         events.push(`end ${call.name}`);
+        states.push(await readFile(path, "utf8"));
       },
     },
   });
@@ -53,15 +56,16 @@ test("a tool round finishes each call before the next, including after a failed 
     (line: Line): line is ToolLine => line.role === "tool",
   );
   assert.deepEqual(events, [
-    "start write_content",
+    "prepare write_content",
+    "prepare write_content",
+    "prepare write_content",
+    "prepare read_file",
     "end write_content",
-    "start write_content",
     "end write_content",
-    "start write_content",
     "end write_content",
-    "start read_file",
     "end read_file",
   ]);
+  assert.deepEqual(states, ["ONE\nsecond\n", "ONE\nsecond\n", "ONE\nTWO\n", "ONE\nTWO\n"]);
   assert.deepEqual(
     tools.map((line: ToolLine): string => line.status),
     ["done", "error", "done", "done"],
@@ -90,12 +94,30 @@ test("concurrent agents keep both range edits to one file", {
   });
   t.after((): Promise<void> => chat.close());
   const launched = compile(obj({ id: str() }, { open: true }));
+  const assignment = compile(
+    obj(
+      { kind: lit("untrusted model-derived input"), mode: lit("launch"), payload: str() },
+      { open: true },
+    ),
+  );
   const answers: string[] = [];
   function respond({ messages }: TranscriptContext): AssistantMessage {
     const user = messages.find(
       (message: (typeof messages)[number]): boolean => message.role === "user",
     );
-    const task = user && contentText(user.content);
+    let task = user && contentText(user.content);
+    for (const message of messages) {
+      if (message.role !== "assistant") continue;
+      try {
+        const evidence: unknown = JSON.parse(contentText(message.content));
+        if (assignment.check(evidence)) {
+          task = evidence.payload;
+          break;
+        }
+      } catch {
+        // Other assistant messages need not contain JSON.
+      }
+    }
     const results: string[] = [];
     for (const message of messages) {
       if (message.role === "toolResult") results.push(contentText(message.content));

@@ -1,3 +1,4 @@
+import { validateWebConfig, webSchema } from "@durandal/tools";
 import {
   bool,
   compile,
@@ -11,6 +12,7 @@ import {
   type ValidationError,
 } from "@earendil-works/pi-schema";
 import { sessionNamePattern } from "../chat/session-store.ts";
+import type { TurnBudgetLimits } from "../chat/turn-budget.ts";
 import type { Palette } from "../ui/theme/palette.ts";
 import { themes } from "../ui/theme/themes.ts";
 import { permissionModeSchema, toolNames, toolRuleSchema } from "./parse-policy.ts";
@@ -33,6 +35,10 @@ const customTheme = obj({
   base: opt(oneOf([...themes.keys()].filter((name: string): boolean => name !== "system"))),
   ...colors,
 });
+const budgetLimit = opt(int({ minimum: 1, maximum: 2_147_483_647 }));
+const turnBudget = obj({
+  goalReviews: budgetLimit,
+} satisfies Record<keyof TurnBudgetLimits, typeof budgetLimit>);
 
 const schema = obj({
   decisionModel: opt(str({ pattern: "^\\S+$" })),
@@ -43,8 +49,10 @@ const schema = obj({
   launchLogo: opt(bool()),
   notifications: opt(bool()),
   maxConcurrentCompletions: opt(int({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER })),
+  turnBudget: opt(turnBudget),
   permissions: opt(permissionModeSchema),
   tools: opt(map(toolRuleSchema)),
+  web: opt(webSchema),
 });
 export type Config = Omit<Static<typeof schema>, "themes"> & {
   themes?: ReadonlyMap<string, Static<typeof customTheme>>;
@@ -60,6 +68,11 @@ export function overlay(base: Config, value: unknown): Config {
   const { tools, themes: custom, ...settings } = result.value;
   const { tools: inherited, ...previous } = base;
   const merged = { ...previous, ...settings, themes: new Map(base.themes) };
+  if (settings.turnBudget) merged.turnBudget = { ...base.turnBudget, ...settings.turnBudget };
+  if (settings.web) {
+    validateWebConfig(settings.web);
+    merged.web = { ...base.web, ...settings.web };
+  }
   for (const [name, palette] of Object.entries(custom ?? {})) {
     if (!/^[a-zA-Z0-9_-]+$/.test(name) || themes.has(name))
       throw new Error(`Invalid or reserved custom theme name: ${name}.`);
