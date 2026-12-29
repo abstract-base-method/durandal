@@ -23,11 +23,15 @@ test("list and search follow current permissions without exposing wrappers or as
   const list = await request("list", {});
   assert.deepEqual(JSON.parse(list), [
     "create_directory",
+    "get_time",
     "list_directory",
+    "list_timers",
     "question",
     "read_content",
     "read_file",
     "search_directory",
+    "start_timer",
+    "stop_timer",
     "subagent",
     "web_get",
     "write_content",

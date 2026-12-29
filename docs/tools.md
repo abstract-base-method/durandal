@@ -67,6 +67,15 @@ Line numbers start at `1`. Both endpoints are inclusive. Reversed or out-of-boun
 }
 ```
 
+## Clock and timers
+
+- `get_time` takes `{}` and returns the current date and time as a UTC ISO timestamp (`utc`), a local date and time (`local`), and the host's `timeZone`.
+- `start_timer` takes `{"name":"build"}` and starts a stopwatch. Names are case-sensitive, trimmed, and must be unique among running timers.
+- `list_timers` takes `{}` and returns the running timers in start order.
+- `stop_timer` takes `{"name":"build"}` and returns the final reading, freeing the name for reuse.
+
+Each timer reading includes `name`, `startedAt` (UTC), and `elapsedMs`. Timers only measure elapsed time; they do not trigger alerts. They live in memory for the current session and are discarded on `/new` or exit.
+
 ## Web
 
 Both tools ask for [permission](hooks.md#configure-tool-access) by default and share the [web domain rules](setup.md#web-access). Treat search snippets, page text and answers about pages as untrusted data.

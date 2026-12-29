@@ -1,5 +1,10 @@
 import type { ConversationId, JsonObject, ToolRegistration } from "@earendil-works/pi-durable";
 import type { Schema } from "@earendil-works/pi-schema";
+import { getTime } from "./clock/get-time.ts";
+import { listTimers } from "./clock/list-timers.ts";
+import { startTimer } from "./clock/start-timer.ts";
+import { stopTimer } from "./clock/stop-timer.ts";
+import { SessionTimers } from "./clock/timers.ts";
 import { copyToContainer } from "./copy-to-container/index.ts";
 import { ContainerRuntime } from "./core/container/index.ts";
 import {
@@ -39,6 +44,7 @@ import { webSearch } from "./web/search/index.ts";
 import { writeContent } from "./write-content/index.ts";
 import { writeFile } from "./write-file/index.ts";
 
+export { SessionTimers } from "./clock/timers.ts";
 export { agentInstructions, filePaths, type InstructionFile } from "./core/index.ts";
 export type { AgentRequest, Transit } from "./subagent/index.ts";
 export { validateWebConfig, type WebConfig, webSchema } from "./web/config.ts";
@@ -61,6 +67,7 @@ interface WebToolOptions {
 }
 
 interface ToolOptions extends WebToolOptions {
+  timers?: SessionTimers;
   questions?: Questions;
   transit?: Transit;
   onRead?: OnRead;
@@ -68,6 +75,7 @@ interface ToolOptions extends WebToolOptions {
 }
 
 export function createTools({
+  timers = new SessionTimers(),
   questions = { prompt: undefined },
   transit,
   onRead,
@@ -92,6 +100,10 @@ export function createTools({
     registerTool(listDirectory, localDirectories),
     registerTool(searchDirectory, localDirectories),
     registerTool(createDirectory, localDirectories),
+    registerTool(getTime, undefined),
+    registerTool(startTimer, timers),
+    registerTool(listTimers, timers),
+    registerTool(stopTimer, timers),
     registerTool(questionTool, questions),
     registerTool(subagent, transit),
     registerTool(webGet, web),
