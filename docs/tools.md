@@ -165,4 +165,4 @@ Published ports bind to `127.0.0.1`. Extract any files you need before stopping 
 
 ## Register a tool
 
-Define a [ToolModule](../src/tools/core/tool.ts) in its own directory under `src/tools/`. Declare the name, description, parameter schema, and execution function. Derive the argument type from the schema with `Static<typeof schema>`. Register the module and its service in [src/tools/index.ts](../src/tools/index.ts). The adapter converts the returned string into a text result for the harness.
+Define a [ToolModule](../src/tools/core/tool.ts) in its own directory under `src/tools/`. Declare the name, description, parameter schema, and execution function. Type the function as `ToolExecutor<typeof schema, Service>` to derive its arguments from the schema, as in [write_file](../src/tools/write-file/index.ts). Register the module and its service in [src/tools/index.ts](../src/tools/index.ts). The adapter converts the returned string into a text result for the harness.

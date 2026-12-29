@@ -16,6 +16,7 @@ import {
 import { reviewGoal } from "../src/chat/goal.ts";
 import { GoalSteering, goalInput, goalReviewLimits } from "../src/chat/goal-steering.ts";
 import { createRuntime } from "../src/chat/harness.ts";
+import { goalReviewContent } from "../src/chat/synthetic-input.ts";
 import { fauxModels } from "./faux-models.ts";
 
 test("goal review retains the genuine goal and steering after compaction removes them", async (t: TestContext): Promise<void> => {
@@ -87,7 +88,7 @@ test("goal review retains the genuine goal and steering after compaction removes
 });
 
 test("goal steering snapshots are detached and fail closed when criteria exceed the bound", (): void => {
-  const reconcile = { admitted(): void {}, failed(): void {} };
+  const reconcile = { admitted(): void {}, failedAdmission(): void {} };
   const steering = new GoalSteering("original", reconcile);
   steering.push("first refinement");
   assert.throws(
@@ -109,4 +110,17 @@ test("goal steering snapshots are detached and fail closed when criteria exceed 
     (): ReturnType<GoalSteering["reviewEvidence"]> => steering.reviewEvidence(),
     /too long/,
   );
+});
+
+test("stored review evidence must match the bounded goal and steering format", (): void => {
+  for (const steering of [
+    [123],
+    Array<string>(goalReviewLimits.requests).fill(""),
+    ["x".repeat(goalReviewLimits.characters)],
+  ]) {
+    assert.throws(
+      (): string => goalReviewContent({ goal: "task", steering }),
+      /goal review evidence/i,
+    );
+  }
 });

@@ -22,6 +22,7 @@ export class ModelSelection {
   private readonly decision: DecisionModel;
   private readonly store: SessionStore | undefined;
   private pending: Choice | undefined;
+  private updates = Promise.resolve();
   private catalog: ModelCatalog;
   current: Choice | undefined;
 
@@ -89,9 +90,22 @@ export class ModelSelection {
     return { model, thinkingLevel: info ? clampThinkingLevel(info, effort) : effort };
   }
 
-  async refresh(): Promise<void> {
-    this.catalog = await ModelCatalog.load(this.models);
-    await this.decision.select(this.current?.model.provider);
+  // Keep the decision provider and conversation in order even if a picker stays open.
+  private schedule(update: () => Promise<void>): Promise<void> {
+    // Waiting turns must see failures. A later explicit selection can still recover.
+    this.updates = this.updates.then(update, update);
+    return this.updates;
+  }
+
+  ready(): Promise<void> {
+    return this.updates;
+  }
+
+  refresh(): Promise<void> {
+    return this.schedule(async (): Promise<void> => {
+      this.catalog = await ModelCatalog.load(this.models);
+      await this.decision.select(this.current?.model.provider);
+    });
   }
 
   get names(): string[] {
@@ -121,19 +135,22 @@ export class ModelSelection {
         throw new Error(`Unsupported effort for ${name}. Use /effort to see available levels.`);
       level = supported;
     }
-    const choice = this.choice(model, level);
-    this.store?.remember(name, choice.thinkingLevel);
-    this.pending = choice;
+    this.pending = this.choice(model, level);
   }
 
-  async apply(root: Conversation | undefined): Promise<void> {
-    while (this.pending) {
-      const choice = this.pending;
-      if (choice.model.provider !== this.current?.model.provider)
-        await this.decision.select(choice.model.provider);
-      if (root) await root.configure(choice, ctx);
-      this.current = choice;
-      if (choice === this.pending) this.pending = undefined;
-    }
+  apply(root: Conversation | undefined): Promise<void> {
+    // A later selection during a turn belongs to the next turn.
+    const choice = this.pending;
+    if (!choice) return this.ready();
+    return this.schedule(async (): Promise<void> => {
+      try {
+        await this.decision.follow(choice.model.provider);
+        if (root) await root.configure(choice, ctx);
+        this.current = choice;
+        this.store?.remember(ModelCatalog.nameOf(choice.model), choice.thinkingLevel);
+      } finally {
+        if (choice === this.pending) this.pending = undefined;
+      }
+    });
   }
 }

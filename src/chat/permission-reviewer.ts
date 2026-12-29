@@ -1,14 +1,9 @@
 import { isDeepStrictEqual } from "node:util";
-import type { PermissionDecision, ReviewDecision } from "@durandal/hooks";
+import type { PermissionReviewer } from "@durandal/hooks";
 import { type RunBatch, toolSchemas } from "@durandal/tools";
-import type { Context } from "@earendil-works/chord/context";
+import { awaitWithContext, withAbortSignal } from "@earendil-works/chord/context";
 import { copyJson } from "@earendil-works/chord/json";
-import type {
-  HookApi,
-  JsonObject,
-  ToolHookCall,
-  ToolRegistration,
-} from "@earendil-works/pi-durable";
+import type { ToolRegistration } from "@earendil-works/pi-durable";
 import { agentId } from "./agent-id.ts";
 import type { DecisionModel } from "./decision-model.ts";
 import type { IntentLedger } from "./intent-ledger.ts";
@@ -24,26 +19,18 @@ import type { SkillCatalog } from "./skills.ts";
 import type { Timeline } from "./timeline.ts";
 
 interface Dependencies {
-  options: ChatOptions;
+  options: Pick<ChatOptions, "intelligent" | "tools">;
   base: string;
   batch: RunBatch;
-  decision: DecisionModel;
-  intent: IntentLedger;
-  timeline: Timeline;
-  projectInstructions: ProjectInstructions;
-  skills: SkillCatalog;
+  decision: Pick<DecisionModel, "require">;
+  intent: Pick<IntentLedger, "snapshot">;
+  timeline: Pick<Timeline, "root">;
+  projectInstructions: Pick<ProjectInstructions, "current">;
+  skills: Pick<SkillCatalog, "instructionPaths">;
 }
-interface Reviewer {
-  batch: RunBatch;
-  checked(call: ToolHookCall, decision: PermissionDecision): void;
-  review(
-    call: ToolHookCall,
-    api: HookApi,
-    context: Context,
-    details: JsonObject,
-    supplied: JsonObject,
-  ): Promise<ReviewDecision>;
-}
+
+type Reviewer = PermissionReviewer & { batch: RunBatch };
+
 export function createReviewer({
   options,
   base,
@@ -63,19 +50,14 @@ export function createReviewer({
   const resolveRule = eligibility(config, base, schemas);
   const clean = redactor(config);
   const batches = new ReviewBatches(batch, schemas);
-  const checked = (call: ToolHookCall, decision: PermissionDecision): void =>
+  const checked: PermissionReviewer["checked"] = (call, decision) =>
     batches.checked(call, decision.kind === "allow" ? decision.basis : "deny");
-  const review = async (
-    call: ToolHookCall,
-    api: HookApi,
-    context: Context,
-    details: JsonObject,
-    supplied: JsonObject,
-  ): Promise<ReviewDecision> => {
+  const review: PermissionReviewer["review"] = async (call, api, context, details, supplied) => {
     const { root } = timeline;
     if (!root) return { kind: "ask", reason: "No active session" };
     const timeout = AbortSignal.timeout(config.timeoutMs ?? 30000);
-    const signal = context.abortSignal ? AbortSignal.any([context.abortSignal, timeout]) : timeout;
+    const timed = withAbortSignal(timeout, context);
+    const signal = timed.abortSignal ?? timeout;
     try {
       const { batch, local, modified, withheld } = batches.describe(call, supplied, config);
       const args = copyJson(call.arguments);
@@ -117,14 +99,14 @@ export function createReviewer({
       if (missing) return { kind: "ask", reason: missing };
       if (withheld && Object.keys(args).length)
         return { kind: "ask", reason: "Essential arguments withheld by disclosure policy" };
-      const snapshot = await intent.snapshot(root, api, context);
+      const snapshot = await intent.snapshot(root, api, timed);
       if (!snapshot?.isCurrent()) return { kind: "ask", reason: "Current intent unavailable" };
-      const { model, callable } = await root.agent(context);
+      const { model, callable } = await root.agent(timed);
       const tool = callable.find(
         (candidate: ToolRegistration): boolean => candidate.name === call.name,
       );
       if (!tool?.description) return { kind: "ask", reason: "Tool description unavailable" };
-      const project = await projectInstructions.current(api, api.conversationId, context);
+      const project = await projectInstructions.current(api, api.conversationId, timed);
       const state = reviewContext({
         snapshot,
         config,
@@ -146,25 +128,16 @@ export function createReviewer({
       if (model?.provider !== target.model.provider)
         return { kind: "ask", reason: "Decision provider changed" };
       signal.throwIfAborted();
-      const expired = Promise.withResolvers<ReviewDecision>();
-      const abort = (): void => expired.reject(signal.reason);
-      signal.addEventListener("abort", abort, { once: true });
-      try {
-        const verdict = await Promise.race([
-          reviewPermission(target, state, api, snapshot, config.threshold ?? 0.95, signal),
-          expired.promise,
-        ]);
-        if (verdict.kind === "allow" && typeof args["path"] === "string") {
-          return {
-            ...verdict,
-            verify: async (): Promise<boolean> =>
-              isDeepStrictEqual(facts, (await inspectOperation(call, base, initial)).facts),
-          };
-        }
-        return verdict;
-      } finally {
-        signal.removeEventListener("abort", abort);
-      }
+      const verdict = await awaitWithContext(
+        reviewPermission(target, state, api, snapshot, config.threshold ?? 0.95, signal),
+        timed,
+      );
+      if (verdict.kind !== "allow" || typeof args["path"] !== "string") return verdict;
+      return {
+        ...verdict,
+        verify: async (): Promise<boolean> =>
+          isDeepStrictEqual(facts, (await inspectOperation(call, base, initial)).facts),
+      };
     } catch {
       context.abortSignal?.throwIfAborted();
       return {

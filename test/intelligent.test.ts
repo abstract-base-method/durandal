@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { readFile, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
+import { defaultPolicy } from "@durandal/hooks";
 import {
   type ClassifierContext,
   type ClassifierResult,
@@ -12,12 +15,15 @@ import {
 } from "@earendil-works/pi-ai";
 import { type JsonObject, MemoryStorage, type ToolHookCall } from "@earendil-works/pi-durable";
 import type { Line, ToolLine } from "../src/chat/line.ts";
+import type { ChatOptions } from "../src/chat/options.ts";
 import type { Chat } from "../src/chat/session.ts";
 import { SessionStore } from "../src/chat/session-store.ts";
 import { openChat } from "../src/chat.ts";
 import { toolRows } from "../src/ui/tool-line.ts";
 import { fauxModels, fauxUse, withClassifier } from "./faux-models.ts";
 import { temporaryProject } from "./temporary-project.ts";
+
+type Answers = ClassifierResult["answers"];
 
 const safe = { type: "bool", probability: 0.99 } as const;
 const lowRisk = {
@@ -28,6 +34,27 @@ const lowRisk = {
   recoverability: safe,
   constraints: safe,
 };
+
+async function reviewSession(
+  t: TestContext,
+  project: string,
+  classify: Parameters<typeof withClassifier>[1],
+  options: ChatOptions = {},
+): Promise<{ chat: Chat; faux: FauxProviderHandle; prompts: string[] }> {
+  const { models, faux } = fauxModels();
+  models.setProvider(withClassifier(faux, classify));
+  const chat = await openChat(new SessionStore("intelligent", project), models, {
+    permissions: { mode: "intelligent" },
+    ...options,
+  });
+  t.after((): Promise<void> => chat.close());
+  const prompts: string[] = [];
+  chat.permissions.prompt = async (call: ToolHookCall): Promise<"deny"> => {
+    prompts.push(call.name);
+    return "deny";
+  };
+  return { chat, faux, prompts };
+}
 
 async function write(
   chat: Chat,
@@ -45,37 +72,30 @@ async function write(
 test("intelligent approval covers only the exact rewritten, resolved call and is visible in history", async (t: TestContext): Promise<void> => {
   const project = await temporaryProject(t);
   const path = join(project, "note");
-  const { models, faux } = fauxModels();
   const reviews: ClassifierContext[] = [];
-  models.setProvider(
-    withClassifier(
-      faux,
-      async (context: ClassifierContext): Promise<ClassifierResult["answers"]> => {
-        reviews.push(context);
-        return reviews.length === 1
-          ? lowRisk
-          : { ...lowRisk, relevance: { type: "bool", probability: 0.1 } };
-      },
-    ),
-  );
-  const chat = await openChat(new SessionStore("intelligent", project), models, {
-    intelligent: { disclosure: { unknownArguments: "full" } },
-    maxConcurrentCompletions: 1,
-    hooks: {
-      preTool(call: ToolHookCall): { arguments: JsonObject } {
-        return { arguments: { ...call.arguments, path: `${project}/./note` } };
+  const { chat, faux, prompts } = await reviewSession(
+    t,
+    project,
+    async (context: ClassifierContext): Promise<Answers> => {
+      reviews.push(context);
+      return reviews.length === 1
+        ? lowRisk
+        : { ...lowRisk, relevance: { type: "bool", probability: 0.1 } };
+    },
+    {
+      permissions: defaultPolicy(),
+      intelligent: { disclosure: { unknownArguments: "full" } },
+      maxConcurrentCompletions: 1,
+      hooks: {
+        preTool(call: ToolHookCall): { arguments: JsonObject } {
+          return { arguments: { ...call.arguments, path: `${project}/./note` } };
+        },
       },
     },
-  });
-  t.after((): Promise<void> => chat.close());
+  );
   chat.permissions.setMode("intelligent");
-  let prompts = 0;
-  chat.permissions.prompt = async (): Promise<"deny"> => {
-    prompts++;
-    return "deny";
-  };
   await write(chat, faux, "original", "first");
-  assert.equal(prompts, 0);
+  assert.equal(prompts.length, 0);
   assert.equal(await readFile(path, "utf8"), "first");
   const { userRequests, tool } = reviews[0]?.state ?? {};
   assert.deepEqual(userRequests, ["Save first"]);
@@ -93,7 +113,7 @@ test("intelligent approval covers only the exact rewritten, resolved call and is
     "constraints",
   ]);
   await write(chat, faux, "original", "second");
-  assert.equal(prompts, 1);
+  assert.equal(prompts.length, 1);
   assert.equal(reviews.length, 2);
   const { userRequests: next } = reviews[1]?.state ?? {};
   assert.deepEqual(next, ["Save first", "Save second"]);
@@ -113,28 +133,16 @@ test("a steer during an intelligent review makes that review ask", {
   const project = await temporaryProject(t);
   const path = join(project, "stale-review-note");
   const replacement = join(project, "replacement-note");
-  const { models, faux } = fauxModels();
-  let chat: Chat | undefined;
   const reviews: ClassifierContext[] = [];
-  let prompts = 0;
-  models.setProvider(
-    withClassifier(
-      faux,
-      async (context: ClassifierContext): Promise<ClassifierResult["answers"]> => {
-        reviews.push(context);
-        if (reviews.length === 1) assert.ok(chat?.steer("Create the replacement instead"));
-        return lowRisk;
-      },
-    ),
+  const { chat, faux, prompts } = await reviewSession(
+    t,
+    project,
+    async (context: ClassifierContext): Promise<Answers> => {
+      reviews.push(context);
+      if (reviews.length === 1) assert.ok(chat.steer("Create the replacement instead"));
+      return lowRisk;
+    },
   );
-  chat = await openChat(new SessionStore("stale-review", project), models, {
-    permissions: { mode: "intelligent" },
-  });
-  t.after((): Promise<void> => chat?.close() ?? Promise.resolve());
-  chat.permissions.prompt = async (): Promise<"deny"> => {
-    prompts += 1;
-    return "deny";
-  };
   faux.setResponses([
     fauxAssistantMessage(fauxUse("write_file", { path, content: "unsafe stale approval" }), {
       stopReason: "toolUse",
@@ -151,7 +159,7 @@ test("a steer during an intelligent review makes that review ask", {
   const { userRequests: secondRequests } = reviews[1]?.state ?? {};
   assert.deepEqual(firstRequests, ["Create the note"]);
   assert.deepEqual(secondRequests, ["Create the note", "Create the replacement instead"]);
-  assert.equal(prompts, 1);
+  assert.equal(prompts.length, 1);
   assert.ok(
     (await chat.history()).some(
       (line: Line): boolean =>
@@ -165,26 +173,19 @@ test("a steer during an intelligent review makes that review ask", {
 test("uncertain and unsafe reviews ask, and respect session grants", async (t: TestContext): Promise<void> => {
   const project = await temporaryProject(t);
   const path = join(project, "note");
-  const { models, faux } = fauxModels();
-  const results: ClassifierResult["answers"][] = [
+  const results: Answers[] = [
     { ...lowRisk, authorization: { type: "bool", probability: 0.02 } },
     { ...lowRisk, containment: { type: "bool", probability: 0.94 } },
     { ...lowRisk, relevance: { type: "bool", probability: 0.1 } },
     { ...lowRisk, authorization: { type: "bool", probability: 0.5 } },
   ];
   let reviews = 0;
-  models.setProvider(
-    withClassifier(faux, async (): Promise<ClassifierResult["answers"]> => {
-      reviews++;
-      const result = results.shift();
-      if (!result) throw new Error("provider failed");
-      return result;
-    }),
-  );
-  const chat = await openChat(new SessionStore("intelligent", project), models, {
-    permissions: { mode: "intelligent" },
+  const { chat, faux } = await reviewSession(t, project, async (): Promise<Answers> => {
+    reviews++;
+    const result = results.shift();
+    if (!result) throw new Error("provider failed");
+    return result;
   });
-  t.after((): Promise<void> => chat.close());
   let prompts = 0;
   chat.permissions.prompt = async (): Promise<"deny" | "session-path"> =>
     ++prompts === 4 ? "session-path" : "deny";
@@ -204,9 +205,7 @@ test("uncertain and unsafe reviews ask, and respect session grants", async (t: T
 test("the decision model follows the active session provider and tolerates unavailability at launch and on switch", async (t: TestContext): Promise<void> => {
   const { models, faux } = fauxModels({ provider: "unsupported", models: [{ id: "chat" }] });
   const other = fauxProvider({ provider: "other", models: [{ id: "chat" }] });
-  models.setProvider(
-    withClassifier(other, async (): Promise<ClassifierResult["answers"]> => lowRisk),
-  );
+  models.setProvider(withClassifier(other, async (): Promise<Answers> => lowRisk));
   const permissions = { mode: "intelligent" } as const;
   const unavailable = await openChat(new MemoryStorage(), models, {
     model: "unsupported/chat",
@@ -235,24 +234,12 @@ test("missing, invalid and failed decisions require manual approval", {
     { ...lowRisk, containment: { type: "bool", probability: 2 } },
     undefined,
   ] as const) {
-    const { models, faux } = fauxModels();
-    models.setProvider(
-      withClassifier(faux, async (): Promise<ClassifierResult["answers"]> => {
-        if (!answers) throw new Error("provider failed");
-        return answers;
-      }),
-    );
-    const chat = await openChat(new SessionStore("intelligent", project), models, {
-      permissions: { mode: "intelligent" },
+    const { chat, faux, prompts } = await reviewSession(t, project, async (): Promise<Answers> => {
+      if (!answers) throw new Error("provider failed");
+      return answers;
     });
-    t.after((): Promise<void> => chat.close());
-    let prompts = 0;
-    chat.permissions.prompt = async (): Promise<"deny"> => {
-      prompts++;
-      return "deny";
-    };
     await write(chat, faux, path, "bad");
-    assert.equal(prompts, 1);
+    assert.equal(prompts.length, 1);
     await assert.rejects(readFile(path), { code: "ENOENT" });
   }
 });
@@ -262,28 +249,16 @@ test("symlink or policy changes during classification invalidate automatic appro
   const path = join(project, "note");
   const target = join(project, "target");
   await writeFile(target, "untouched");
-  const { models, faux } = fauxModels();
   let reviews = 0;
-  models.setProvider(
-    withClassifier(faux, async (): Promise<ClassifierResult["answers"]> => {
-      if (++reviews === 1) await symlink(target, path);
-      else chat.permissions.setMode("ask");
-      return lowRisk;
-    }),
-  );
-  const chat = await openChat(new SessionStore("intelligent", project), models, {
-    permissions: { mode: "intelligent" },
+  const { chat, faux, prompts } = await reviewSession(t, project, async (): Promise<Answers> => {
+    if (++reviews === 1) await symlink(target, path);
+    else chat.permissions.setMode("ask");
+    return lowRisk;
   });
-  t.after((): Promise<void> => chat.close());
-  let prompts = 0;
-  chat.permissions.prompt = async (): Promise<"deny"> => {
-    prompts++;
-    return "deny";
-  };
   await write(chat, faux, path, "bad");
-  assert.equal(prompts, 0);
+  assert.equal(prompts.length, 0);
   await write(chat, faux, target, "bad");
-  assert.equal(prompts, 1);
+  assert.equal(prompts.length, 1);
   assert.equal(await readFile(target, "utf8"), "untouched");
 });
 
@@ -292,34 +267,25 @@ test("interrupting review cancels the decision without granting or exiting", {
 }, async (t: TestContext): Promise<void> => {
   const project = await temporaryProject(t);
   const path = join(project, "note");
-  const { models, faux } = fauxModels();
   const started = Promise.withResolvers<void>();
   let reviews = 0;
-  models.setProvider(
-    withClassifier(
-      faux,
-      async (
-        _context: ClassifierContext,
-        signal?: AbortSignal,
-      ): Promise<ClassifierResult["answers"]> => {
-        if (++reviews === 1) {
-          started.resolve();
-          await new Promise<void>((resolve: () => void): void => {
-            signal?.addEventListener("abort", (): void => resolve(), { once: true });
-          });
-        }
-        return lowRisk;
-      },
-    ),
+  const { chat, faux, prompts } = await reviewSession(
+    t,
+    project,
+    async (_context: ClassifierContext, signal?: AbortSignal): Promise<Answers> => {
+      if (++reviews === 1) {
+        assert.ok(signal);
+        started.resolve();
+        await once(signal, "abort");
+      }
+      return lowRisk;
+    },
   );
-  const chat = await openChat(new SessionStore("intelligent", project), models, {
-    permissions: { mode: "intelligent" },
-  });
-  t.after((): Promise<void> => chat.close());
   const pending = assert.rejects(write(chat, faux, path, "bad"), /interrupted/);
   await started.promise;
   await chat.abort();
   await pending;
+  assert.deepEqual(prompts, []);
   await assert.rejects(readFile(path), { code: "ENOENT" });
   await write(chat, faux, path, "ok");
   assert.equal(await readFile(path, "utf8"), "ok");
@@ -334,18 +300,15 @@ test("child calls use the root request and the current provider until a queued s
   const path = join(project, "note");
   const reviews: ClassifierContext[] = [];
   models.setProvider(
-    withClassifier(
-      faux,
-      async (context: ClassifierContext): Promise<ClassifierResult["answers"]> => {
-        reviews.push(context);
-        if (reviews.length === 1) await chat.selectModel("two/chat");
-        return lowRisk;
-      },
-    ),
+    withClassifier(faux, async (context: ClassifierContext): Promise<Answers> => {
+      reviews.push(context);
+      if (reviews.length === 1) await chat.selectModel("two/chat");
+      return lowRisk;
+    }),
   );
   let second = 0;
   models.setProvider(
-    withClassifier(next, async (): Promise<ClassifierResult["answers"]> => {
+    withClassifier(next, async (): Promise<Answers> => {
       second++;
       return lowRisk;
     }),
@@ -385,7 +348,7 @@ test("account filters apply to the decision model and session denials skip revie
   const path = join(project, "note");
   const { models, faux } = fauxModels();
   let reviews = 0;
-  const provider = withClassifier(faux, async (): Promise<ClassifierResult["answers"]> => {
+  const provider = withClassifier(faux, async (): Promise<Answers> => {
     reviews++;
     return lowRisk;
   });
@@ -409,26 +372,15 @@ test("account filters apply to the decision model and session denials skip revie
 test("batch, code, questions and conversation evidence preserve disclosure boundaries", async (t: TestContext): Promise<void> => {
   const project = await temporaryProject(t);
   await writeFile(join(project, "local.txt"), "never-forward-this");
-  const { models, faux } = fauxModels();
   const reviews: ClassifierContext[] = [];
-  models.setProvider(
-    withClassifier(
-      faux,
-      async (context: ClassifierContext): Promise<ClassifierResult["answers"]> => {
-        reviews.push(context);
-        return lowRisk;
-      },
-    ),
+  const { chat, faux, prompts } = await reviewSession(
+    t,
+    project,
+    async (context: ClassifierContext): Promise<Answers> => {
+      reviews.push(context);
+      return lowRisk;
+    },
   );
-  const chat = await openChat(new SessionStore("review", project), models, {
-    permissions: { mode: "intelligent" },
-  });
-  t.after((): Promise<void> => chat.close());
-  const prompts: string[] = [];
-  chat.permissions.prompt = async (call: ToolHookCall): Promise<"deny"> => {
-    prompts.push(call.name);
-    return "deny";
-  };
   chat.questions.prompt = async (): Promise<[{ answer: string }]> => [{ answer: "blue" }];
   faux.setResponses([fauxAssistantMessage("Pick A or B")]);
   await chat.send("Help me choose. password=topsecret");
@@ -464,11 +416,9 @@ test("manual rules, timeouts and missing evidence prompt without stopping the ch
   const { models, faux } = fauxModels();
   let requests = 0;
   models.setProvider(
-    withClassifier(faux, async (): Promise<ClassifierResult["answers"]> => {
+    withClassifier(faux, async (): Promise<Answers> => {
       requests++;
-      await new Promise<void>((resolve: () => void): void => {
-        setTimeout(resolve, 150);
-      });
+      await delay(150);
       return lowRisk;
     }),
   );
@@ -499,24 +449,16 @@ test("manual rules, timeouts and missing evidence prompt without stopping the ch
 
 test("a queued create is reassessed as an overwrite after the first write", async (t: TestContext): Promise<void> => {
   const project = await temporaryProject(t);
-  const { models, faux } = fauxModels();
   let reviews = 0;
-  models.setProvider(
-    withClassifier(faux, async (): Promise<ClassifierResult["answers"]> => {
+  const { chat, faux, prompts } = await reviewSession(
+    t,
+    project,
+    async (): Promise<Answers> => {
       reviews++;
       return lowRisk;
-    }),
+    },
+    { intelligent: { rules: { overwrite: { action: "ask", facts: { overwrite: true } } } } },
   );
-  const chat = await openChat(new SessionStore("review", project), models, {
-    permissions: { mode: "intelligent" },
-    intelligent: { rules: { overwrite: { action: "ask", facts: { overwrite: true } } } },
-  });
-  t.after((): Promise<void> => chat.close());
-  let prompts = 0;
-  chat.permissions.prompt = async (): Promise<"deny"> => {
-    prompts++;
-    return "deny";
-  };
   const calls = ["first", "second"].map(
     (content: string): JsonObject => ({ name: "write_file", args: { path: "one", content } }),
   );
@@ -526,6 +468,94 @@ test("a queued create is reassessed as an overwrite after the first write", asyn
   ]);
   await chat.send("Write twice");
   assert.equal(await readFile(join(project, "one"), "utf8"), "first");
-  assert.equal(prompts, 1);
+  assert.equal(prompts.length, 1);
   assert.equal(reviews, 2);
+});
+
+async function pendingSwitch(t: TestContext): Promise<{
+  chat: Chat;
+  first: FauxProviderHandle;
+  next: FauxProviderHandle;
+  switching: Promise<void>;
+  choose: (accept: boolean) => void;
+}> {
+  const { models, faux: first } = fauxModels({ provider: "first", models: [{ id: "chat" }] });
+  const next = fauxProvider({
+    provider: "github-copilot",
+    models: [{ id: "chat" }],
+    tokensPerSecond: 100000,
+  });
+  for (const provider of [first, next]) {
+    models.setProvider(withClassifier(provider, async (): Promise<Answers> => lowRisk));
+    provider.setResponses([fauxAssistantMessage("summary"), fauxAssistantMessage("reply")]);
+  }
+  const chat = await openChat(new MemoryStorage(), models, {
+    model: "first/chat",
+    permissions: { mode: "intelligent" },
+  });
+  t.after((): Promise<void> => chat.close());
+  const opened = Promise.withResolvers<void>();
+  const choice = Promise.withResolvers<boolean>();
+  chat.decisionSelection.prompt = async (
+    choices: readonly string[],
+  ): Promise<string | undefined> => {
+    opened.resolve();
+    return (await choice.promise) ? choices[0] : undefined;
+  };
+  const switching = chat.selectModel("github-copilot/chat");
+  await opened.promise;
+  return { chat, first, next, switching, choose: choice.resolve };
+}
+
+function assertFirstProvider(chat: Chat): void {
+  assert.equal(chat.model, "first/chat");
+  assert.equal(chat.decisionModel, "first/decision");
+  assert.equal(chat.queued, undefined);
+}
+
+test("a slow picker cannot overwrite a later model selection", {
+  timeout: 5000,
+}, async (t: TestContext): Promise<void> => {
+  const { chat, first, next, switching, choose } = await pendingSwitch(t);
+  const latest = chat.selectModel("first/chat");
+  choose(true);
+  await Promise.all([switching, latest]);
+  assert.equal(first.state.callCount, 0);
+  assert.equal(next.state.callCount, 0);
+  assertFirstProvider(chat);
+});
+
+test("a mid-turn switch leaves the pending prompt and summary with their selected provider", {
+  timeout: 5000,
+}, async (t: TestContext): Promise<void> => {
+  const { chat, first, next, switching, choose } = await pendingSwitch(t);
+  const label = chat.requestGoalSummary("sensitive", new AbortController().signal);
+  const turn = chat.send("sensitive");
+  await chat.selectModel("first/chat");
+  choose(true);
+  await Promise.all([switching, label, turn]);
+  assert.equal(first.state.callCount, 0);
+  assert.equal(next.state.callCount, 2);
+  assertFirstProvider(chat);
+});
+
+test("cancelling a picker blocks pending requests until another selection", {
+  timeout: 5000,
+}, async (t: TestContext): Promise<void> => {
+  const { chat, first, next, switching, choose } = await pendingSwitch(t);
+  const label = chat.requestGoalSummary("sensitive", new AbortController().signal);
+  const title = chat.requestTitle([], new AbortController().signal);
+  const turn = chat.send("sensitive");
+  choose(false);
+  const cancelled = /require a decision model selection/;
+  await Promise.all([
+    assert.rejects(switching, cancelled),
+    assert.rejects(label, cancelled),
+    assert.rejects(title, cancelled),
+    assert.rejects(turn, cancelled),
+  ]);
+  await chat.selectModel("first/chat");
+  assert.equal(first.state.callCount, 0);
+  assert.equal(next.state.callCount, 0);
+  assertFirstProvider(chat);
 });

@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { Context } from "@earendil-works/chord/context";
 import { copyJson, isJsonValue } from "@earendil-works/chord/json";
 import type { HookApi, TaskId, ToolHookCall, ToolRegistration } from "@earendil-works/pi-durable";
-import type { ToolTimeline } from "./defaults.ts";
+import type { ToolServices } from "./defaults.ts";
 import type { PermissionDecision, Permissions } from "./permissions.ts";
 
 type ApprovedDecision = Extract<PermissionDecision, { kind: "allow" }>;
@@ -16,21 +16,12 @@ interface Authorization {
 export class ToolDispatch {
   private readonly authorizations = new Map<TaskId, Authorization>();
 
-  private readonly permissions: Permissions;
-  private readonly timeline: ToolTimeline | undefined;
-  private readonly isDiscoveryTool: (name: string) => boolean;
-  private readonly waitForTerminal: (id: TaskId) => Promise<void>;
+  private readonly permissions: Pick<Permissions, "mode" | "enabled">;
+  private readonly services: ToolServices;
 
-  constructor(
-    permissions: Permissions,
-    timeline: ToolTimeline | undefined,
-    isDiscoveryTool: (name: string) => boolean,
-    waitForTerminal: (id: TaskId) => Promise<void>,
-  ) {
+  constructor(permissions: Pick<Permissions, "mode" | "enabled">, services: ToolServices) {
     this.permissions = permissions;
-    this.timeline = timeline;
-    this.isDiscoveryTool = isDiscoveryTool;
-    this.waitForTerminal = waitForTerminal;
+    this.services = services;
   }
 
   approve(call: ToolHookCall, api: HookApi, decision: ApprovedDecision): void {
@@ -40,7 +31,7 @@ export class ToolDispatch {
       if (this.authorizations.get(api.taskId) === authorization)
         this.authorizations.delete(api.taskId);
     };
-    void this.waitForTerminal(api.taskId).then(release, release);
+    void this.services.waitForTerminal(api.taskId).then(release, release);
   }
 
   takeCall(id: TaskId, fallback: ToolHookCall): ToolHookCall {
@@ -63,7 +54,7 @@ export class ToolDispatch {
 
   wrap(tool: ToolRegistration): ToolRegistration {
     const execute: ToolRegistration["execute"] = async (args, api, ctx) => {
-      if (this.isDiscoveryTool(tool.name)) {
+      if (this.services.isDiscoveryTool(tool.name)) {
         if (this.permissions.mode === "deny-all")
           throw new Error(`Permission denied for ${tool.name}.`);
         ctx.abortSignal?.throwIfAborted();
@@ -83,7 +74,7 @@ export class ToolDispatch {
       )
         throw new Error(`Permission denied for ${tool.name}: arguments changed after approval.`);
       approved.call = { ...approved.call, arguments: actual };
-      await this.timeline?.beforeTool(
+      await this.services.timeline?.beforeTool(
         approved.call,
         approved.api,
         ctx,

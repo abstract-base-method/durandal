@@ -1,33 +1,85 @@
-import { agents } from "./agents.ts";
-import { clear } from "./clear.ts";
-import { type Command, type CommandContext, commandNames } from "./command.ts";
-import { effort } from "./effort.ts";
+import { type Command, type CommandContext, commandNames, type Setting } from "./command.ts";
 import { goal } from "./goal.ts";
-import { help } from "./help.ts";
-import { login } from "./login.ts";
-import { model } from "./model.ts";
-import { newSession } from "./new.ts";
-import { permissions } from "./permissions.ts";
-import { quit } from "./quit.ts";
 import { skill } from "./skill.ts";
-import { theme } from "./theme.ts";
 
 export type { Command, CommandActions, CommandContext, Setting } from "./command.ts";
 export { commandNames };
 
+function setting(
+  name: Setting,
+  argument: `[${string}]` | `<${string}>`,
+  description: string,
+  shortcut?: string,
+): Command {
+  return {
+    name,
+    argument,
+    description,
+    duringTurn: true,
+    ...(shortcut === undefined ? {} : { shortcut }),
+    execute(context: CommandContext, value: string): void {
+      context.settings(name, value);
+    },
+  };
+}
+
 export const commands: readonly Command[] = [
-  login,
-  model,
-  effort,
-  permissions,
-  theme,
+  {
+    name: "login",
+    argument: "[query]",
+    description: "Connect a provider or subscription",
+    duringTurn: false,
+    execute(context: CommandContext, argument: string): void {
+      context.actions.login(argument);
+    },
+  },
+  setting("model", "[query]", "Switch model for the next turn", "Ctrl+M"),
+  setting("effort", "[level]", "Set reasoning effort", "Ctrl+T"),
+  setting("permissions", "[mode]", "Change session tool permissions"),
+  setting("theme", "[name]", "Choose and save a project theme"),
   goal,
-  newSession,
-  clear,
-  agents,
+  {
+    name: "new",
+    description: "Start a new session",
+    duringTurn: false,
+    execute(context: CommandContext): void {
+      context.actions.newSession();
+    },
+  },
+  {
+    name: "clear",
+    description: "Reset the active context",
+    duringTurn: false,
+    execute(context: CommandContext): void {
+      context.actions.reset();
+    },
+  },
+  {
+    name: "agents",
+    description: "Browse the agent tree and chats",
+    duringTurn: true,
+    execute(context: CommandContext): void {
+      context.showAgents();
+    },
+  },
   skill,
-  help,
-  quit,
+  {
+    name: "help",
+    description: "Show commands and shortcuts",
+    duringTurn: false,
+    execute(context: CommandContext): void {
+      context.showHelp();
+    },
+  },
+  {
+    name: "quit",
+    aliases: ["exit"],
+    description: "Exit",
+    duringTurn: false,
+    execute(context: CommandContext): void {
+      context.actions.quit();
+    },
+  },
 ];
 
 export interface CommandEntry {

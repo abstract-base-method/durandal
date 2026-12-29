@@ -169,3 +169,21 @@ test("long option lists scroll to the focused choice", async (t: TestContext): P
   key("\r");
   assert.deepEqual(await result, [{ answer: "Option 79" }]);
 });
+
+test("question text and selectable answers visibly escape misleading characters", async (t: TestContext): Promise<void> => {
+  const { tui, frame, key } = setup(t);
+  const option = "Approve\u200bchange\nnext\u001b[2J";
+  const result = requestAnswers(tui, [
+    {
+      type: "multi-choice",
+      question: "Confirm\u202esetting?",
+      options: [option, "Approve\\u200bchange"],
+    },
+  ]);
+  const screen = frame();
+  assert.ok(screen.includes("Confirm\\u202esetting?"));
+  assert.ok(screen.includes("Approve\\\\u200bchange"));
+  assert.ok(screen.includes("Approve\\u200bchange\\u000anext\\u001b[2J"));
+  key("\r");
+  assert.deepEqual(await result, [{ answer: option }]);
+});

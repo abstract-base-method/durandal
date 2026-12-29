@@ -1,6 +1,7 @@
 import { chmod, cp, lstat, mkdir, mkdtemp, readdir, realpath, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, sep } from "node:path";
+import { regularFile } from "../file-identity.ts";
 import { Ignore } from "../ignore.ts";
 
 type Direction = "upload" | "download";
@@ -8,8 +9,7 @@ type Direction = "upload" | "download";
 async function directory(path: string): Promise<boolean> {
   const stat = await lstat(path);
   if (stat.isDirectory()) return true;
-  if (!stat.isFile() || stat.nlink !== 1)
-    throw new Error("Expected a regular file or directory without links.");
+  if (!regularFile(stat)) throw new Error("Expected a regular file or directory without links.");
   return false;
 }
 

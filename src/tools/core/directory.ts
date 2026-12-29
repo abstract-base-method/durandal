@@ -2,6 +2,7 @@ import type { Stats } from "node:fs";
 import { lstat, mkdir, opendir, realpath } from "node:fs/promises";
 import { dirname, join, parse, relative, resolve, sep } from "node:path";
 import type { Static } from "@earendil-works/pi-schema";
+import { sameInode } from "./file-identity.ts";
 import { Ignore } from "./ignore.ts";
 import type { directorySchema } from "./parameters.ts";
 import { checkRuntimePath } from "./runtime-path.ts";
@@ -61,8 +62,7 @@ class LocalDirectory implements Directory {
   async *entries(signal?: AbortSignal, kind: "all" | "files" = "all"): AsyncGenerator<string> {
     this.visited = 0;
     this.deadline = Date.now() + MAX_TRAVERSAL_MS;
-    const root = lstat(this.root);
-    const rootStat = await root;
+    const rootStat = await lstat(this.root);
     if (
       !rootStat.isDirectory() ||
       rootStat.isSymbolicLink() ||
@@ -106,12 +106,7 @@ class LocalDirectory implements Directory {
     if (this.visited + children.length > MAX_ENTRIES)
       throw new Error(`Directory traversal exceeds ${MAX_ENTRIES} entries.`);
     const after = await lstat(full);
-    if (
-      before.dev !== after.dev ||
-      before.ino !== after.ino ||
-      !after.isDirectory() ||
-      after.isSymbolicLink()
-    )
+    if (!sameInode(before, after) || !after.isDirectory() || after.isSymbolicLink())
       throw new Error("Directory changed during traversal.");
     this.visited += children.length;
     const ignored = await scope.enter(full, children, signal);

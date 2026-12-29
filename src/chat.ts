@@ -23,6 +23,16 @@ export async function openChat(
     if (!turns.running) await selection.apply(conversation.root);
   }
 
+  async function label(
+    source: Parameters<typeof requestLabel>[2],
+    signal: AbortSignal,
+  ): Promise<string | undefined> {
+    await selection.ready();
+    const model = selection.current?.model;
+    if (!model || !selection.name || signal.aborted) return;
+    return requestLabel(runtime.models, model, source, signal);
+  }
+
   return {
     get session(): string {
       return conversation.name;
@@ -34,9 +44,7 @@ export async function openChat(
     permissions: runtime.permissions,
     decisionSelection: runtime.decision,
     questions: runtime.questions,
-    get skills(): ReadonlyMap<string, string> {
-      return runtime.skills;
-    },
+    skills: runtime.skills,
     get catalog(): string[] {
       return selection.names;
     },
@@ -82,16 +90,10 @@ export async function openChat(
     },
     agents: (selected: string): Promise<AgentView> => conversation.agents(selected),
     history: (): Promise<Line[]> => conversation.history(),
-    async requestTitle(history: readonly Line[], signal: AbortSignal): Promise<string | undefined> {
-      const model = selection.current?.model;
-      if (!model || !selection.name) return;
-      return requestLabel(runtime.models, model, { kind: "session", history }, signal);
-    },
-    async requestGoalSummary(text: string, signal: AbortSignal): Promise<string | undefined> {
-      const model = selection.current?.model;
-      if (!model || !selection.name) return;
-      return requestLabel(runtime.models, model, { kind: "goal", text }, signal);
-    },
+    requestTitle: (history: readonly Line[], signal: AbortSignal): Promise<string | undefined> =>
+      label({ kind: "session", history }, signal),
+    requestGoalSummary: (text: string, signal: AbortSignal): Promise<string | undefined> =>
+      label({ kind: "goal", text }, signal),
     newSession: (): Promise<void> => turns.run({ kind: "new" }),
     async reset(name?: string): Promise<void> {
       if (turns.running) throw new Error("Cannot reset during a turn.");

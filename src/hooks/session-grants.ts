@@ -11,7 +11,7 @@ type Grant =
 export class SessionGrants {
   private readonly grants = new Map<string, Grant>();
 
-  explicitlyAllows(name: string, target: Target, id?: string): boolean {
+  private explicitlyAllows(name: string, target: Target, id?: string): boolean {
     const grant = this.grants.get(name);
     if (grant?.scope === "instances") return id !== undefined && grant.ids.has(id);
     if (grant?.scope === "allow") return true;
@@ -20,13 +20,17 @@ export class SessionGrants {
     return grant.paths.has(target.path);
   }
 
-  decide(name: string, target: Target, rule: Rule, id?: string): "allow" | "deny" | "ask" {
+  decide(
+    name: string,
+    target: Target,
+    rule: Rule,
+    id?: string,
+  ): "session" | "policy" | "deny" | "ask" {
     const grant = this.grants.get(name);
     if (rule === "deny" || grant?.scope === "deny") return "deny";
-    if (rule === "allow" || rule === "allow-all" || this.explicitlyAllows(name, target, id))
-      return "allow";
-    if (target.kind === "none") return "ask";
-    if (target.kind === "local" && rule === "allow-from-base") return "allow";
+    if (this.explicitlyAllows(name, target, id)) return "session";
+    if (rule === "allow" || rule === "allow-all") return "policy";
+    if (target.kind === "local" && rule === "allow-from-base") return "policy";
     return "ask";
   }
 

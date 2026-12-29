@@ -60,6 +60,11 @@ export class DecisionModel implements DecisionSelection {
       : "OpenAI Decisions · API key";
   }
 
+  async follow(provider: string): Promise<void> {
+    if (provider !== this.provider) await this.select(provider);
+    else if (this.prompt) await this.ensure();
+  }
+
   async select(provider: string | undefined, signal?: AbortSignal): Promise<void> {
     this.provider = provider;
     this.choices = undefined;
@@ -75,10 +80,11 @@ export class DecisionModel implements DecisionSelection {
       const choices = provider
         ? await availableDecisions(this.models, provider, signal)
         : new Map<string, DecisionTarget>();
-      if (provider !== this.provider) throw new Error("Provider changed.");
+      if (provider !== this.provider) return;
       this.choices = choices;
     } catch {
       signal?.throwIfAborted();
+      if (provider !== this.provider) return;
       this.choices = new Map();
     }
     this.validate();

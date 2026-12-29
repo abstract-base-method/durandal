@@ -80,7 +80,7 @@ test("effective directory depth follows execution defaults", async (): Promise<v
       base,
       {},
     );
-    assert.equal(facts["depth"], recursive === false ? 1 : 4);
+    assert.equal(facts.depth, recursive === false ? 1 : 4);
   }
 });
 test("review redaction handles nested credentials, assignments, URLs and user extensions", (): void => {
@@ -167,5 +167,45 @@ test("built-in rules cover external containers and outbound data without blockin
       facts: { canonicalPath: "/project/.config", recursive: true },
     }).action,
     "review",
+  );
+});
+
+test("image rules ask when the launch image cannot be resolved", async (): Promise<void> => {
+  const decide = eligibility(
+    { rules: { pin: { action: "ask", facts: { image: "protected" } } } },
+    base,
+  );
+  const call = {
+    name: "launch_container",
+    type: "toolCall",
+    id: "x",
+    arguments: { image: "tag" },
+  } as const;
+  for (const image of [undefined, "protected", "other"]) {
+    const inspection = await inspectOperation(call, base, image ? { image } : {});
+    const decision = decide({ name: call.name, args: call.arguments, ...inspection });
+    assert.equal(decision.action, image === "other" ? "review" : "ask");
+    assert.equal(decision.uncertain, image ? undefined : true);
+  }
+});
+
+test("an argument named all is validated against its field schema", (): void => {
+  const decide = eligibility(
+    {
+      rules: { external: { tools: ["list_containers"], arguments: { all: true }, action: "ask" } },
+    },
+    base,
+  );
+  const list = { ...input, name: "list_containers", facts: {} };
+  assert.equal(decide(list).action, "review");
+  assert.equal(decide({ ...list, args: { all: true } }).rule, "external");
+});
+
+test("malformed service metadata cannot be used as review evidence", async (): Promise<void> => {
+  await assert.rejects(
+    inspectOperation({ name: "web_search", type: "toolCall", id: "x", arguments: {} }, base, {
+      service: { image: false },
+    }),
+    /Invalid review facts/,
   );
 });

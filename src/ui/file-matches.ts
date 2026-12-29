@@ -38,8 +38,9 @@ export function rank(paths: string[], query: string): string[] {
 export async function scanFiles(root: string, signal: AbortSignal): Promise<string[]> {
   const paths: string[] = [];
   for await (const path of filePaths(root, signal)) {
-    // Control characters in a filename must not become terminal input when inserted.
-    if (!/\p{Cc}/u.test(path)) paths.push(path.split(sep).join("/"));
+    // Only offer filenames that the editor can insert and display unambiguously.
+    if (!/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/u.test(path))
+      paths.push(path.split(sep).join("/"));
   }
   return paths.sort((a: string, b: string): number => a.localeCompare(b));
 }

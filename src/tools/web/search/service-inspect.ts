@@ -1,9 +1,5 @@
-import type { ContainerRuntime } from "../../core/container/index.ts";
-
-export const serviceName = "durandal-searxng";
-export const serviceLabel = "io.durandal.service=searxng";
-
-type InspectionRuntime = Pick<ContainerRuntime, "identity" | "capture">;
+import type { ContainerInspector } from "../../core/container/index.ts";
+import { serviceLabelKey, serviceLabelValue, serviceName } from "./identity.ts";
 
 function json(value: string): unknown {
   try {
@@ -23,7 +19,7 @@ function record(value: unknown): value is Record<string, unknown> {
 }
 
 function inspectFields(
-  runtime: InspectionRuntime,
+  runtime: ContainerInspector,
   target: string,
   type: "container" | "image",
   signal: AbortSignal,
@@ -110,7 +106,7 @@ function requireManaged(condition: boolean, field: string): asserts condition {
 }
 
 export async function inspectManaged(
-  runtime: InspectionRuntime,
+  runtime: ContainerInspector,
   id: string,
   image: string,
   command: string,
@@ -161,7 +157,7 @@ export async function inspectManaged(
     requireArray(entrypoint, ["/bin/sh"]) &&
       requireArray(args, ["-ec", command]) &&
       record(labels) &&
-      labels["io.durandal.service"] === "searxng",
+      labels[serviceLabelKey] === serviceLabelValue,
     "entrypoint, command, or ownership label",
   );
   requireManaged(

@@ -8,19 +8,11 @@ export interface FileTarget {
   parent: string;
 }
 
-interface Inode {
-  dev: number;
-  ino: number;
-}
-
-export interface TextIdentity extends Inode {
-  size: number;
-  mtimeMs: number;
-  mode: number;
-  ctimeMs: number;
-  uid: number;
-  gid: number;
-}
+type Inode = Pick<Stats, "dev" | "ino">;
+export type TextIdentity = Pick<
+  Stats,
+  keyof Inode | "size" | "mtimeMs" | "mode" | "ctimeMs" | "uid" | "gid"
+>;
 
 export function fileTarget(path: string): FileTarget {
   const absolute = resolve(path);

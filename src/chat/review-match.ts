@@ -171,11 +171,20 @@ export function predicate(condition: unknown, sensitive: boolean = true): Test {
   return (value: unknown): Match => all(tests.map((test: Test): Match => test(value)));
 }
 
+// Field names such as list_containers.all are not predicate operators.
+export function compatibleField(schema: unknown, key: string, condition: unknown): boolean {
+  if (!record(schema)) return false;
+  const { properties } = schema;
+  return (
+    record(properties) && Object.hasOwn(properties, key) && compatible(properties[key], condition)
+  );
+}
+
 // Check operators against Pi parameter schemas before accepting a rule. A
 // union can support different conditions for shell text and literal argv.
-export function compatible(schema: unknown, condition: unknown): boolean {
+function compatible(schema: unknown, condition: unknown): boolean {
   if (!record(schema)) return false;
-  const { type, anyOf, properties, items } = schema;
+  const { type, anyOf, items } = schema;
   if (Array.isArray(anyOf))
     return anyOf.some((branch: unknown): boolean => compatible(branch, condition));
   if (Array.isArray(condition))
@@ -214,12 +223,7 @@ export function compatible(schema: unknown, condition: unknown): boolean {
         if (type !== "array" || !compatible(items, value)) return false;
         break;
       default:
-        if (
-          !record(properties) ||
-          !Object.hasOwn(properties, key) ||
-          !compatible(properties[key], value)
-        )
-          return false;
+        if (!compatibleField(schema, key, value)) return false;
     }
   }
   return true;

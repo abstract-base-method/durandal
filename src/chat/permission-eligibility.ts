@@ -1,8 +1,8 @@
 import { toolSchemas } from "@durandal/tools";
 import type { JsonObject } from "@earendil-works/pi-durable";
-import { bool, int, obj, str } from "@earendil-works/pi-schema";
 import { type EligibilityRule, mergeRules, type ReviewConfig } from "./review-config.ts";
-import { all, anyMatch, compatible, glob, type Match, predicate } from "./review-match.ts";
+import { factSchema } from "./review-facts.ts";
+import { all, anyMatch, compatibleField, glob, type Match, predicate } from "./review-match.ts";
 
 export const builtinRules: Record<string, EligibilityRule> = {
   "custom-tools": { facts: { customTool: true }, action: "ask" },
@@ -41,59 +41,6 @@ export const builtinRules: Record<string, EligibilityRule> = {
     action: "ask",
   },
 };
-const factSchemas = new Map<string, object>();
-for (const name of [
-  "externalPath",
-  "hiddenPath",
-  "directory",
-  "overwrite",
-  "recursive",
-  "customTool",
-  "fileExists",
-  "externalContainer",
-  "sensitiveContentDetected",
-  "shell",
-  "removeOnExit",
-  "localExecution",
-  "argumentsModified",
-  "sessionOnly",
-])
-  factSchemas.set(name, bool());
-for (const name of [
-  "fileSize",
-  "depth",
-  "contentBytes",
-  "portsPublished",
-  "effectiveLimit",
-  "questionCount",
-])
-  factSchemas.set(name, int());
-for (const name of [
-  "canonicalPath",
-  "relativePath",
-  "container",
-  "image",
-  "host",
-  "protocol",
-  "endpoint",
-  "disclosure",
-  "action",
-  "transferDirection",
-  "agent",
-])
-  factSchemas.set(name, str());
-factSchemas.set(
-  "service",
-  obj({
-    runtime: str(),
-    image: str(),
-    name: str(),
-    publish: str(),
-    tmpfs: str(),
-    entrypoint: str(),
-    command: str(),
-  }),
-);
 type Input = { name: string; args: JsonObject; facts: JsonObject; unknown: Set<string> };
 type Decision = { action: "ask" | "review"; rule?: string; uncertain?: boolean };
 type Check = (input: Input) => Match;
@@ -119,26 +66,15 @@ function compile(
   }
   for (const [key, condition] of Object.entries(rule.arguments ?? {})) {
     const applicable = new Set<string>();
-    for (const name of rule.tools ?? schemas.keys()) {
-      const schema = schemas.get(name);
-      if (
-        schema &&
-        typeof schema === "object" &&
-        "properties" in schema &&
-        schema.properties &&
-        typeof schema.properties === "object" &&
-        Object.hasOwn(schema.properties, key) &&
-        compatible(schema, { [key]: condition })
-      )
-        applicable.add(name);
-    }
+    for (const name of rule.tools ?? schemas.keys())
+      if (compatibleField(schemas.get(name), key, condition)) applicable.add(name);
     if (!applicable.size) throw new Error(`Unknown argument in intelligent rule: ${key}`);
     checks.push(({ name }: Input): boolean => applicable.has(name));
     const test = predicate(condition, key === "path" ? sensitive : true);
     checks.push(({ args }: Input): Match => test(Object.hasOwn(args, key) ? args[key] : undefined));
   }
   for (const [key, condition] of Object.entries(rule.facts ?? {})) {
-    if (!compatible(factSchemas.get(key), condition))
+    if (!compatibleField(factSchema, key, condition))
       throw new Error(`Invalid review fact or predicate: ${key}`);
     const test = predicate(condition, key.endsWith("Path") ? sensitive : true);
     checks.push(

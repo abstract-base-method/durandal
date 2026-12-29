@@ -8,7 +8,7 @@ import {
   workdir,
   workdirArgs,
 } from "../core/container/index.ts";
-import { serviceName } from "../web/search/service-inspect.ts";
+import { serviceName } from "../web/search/identity.ts";
 
 const port = int({ minimum: 1, maximum: 65535 });
 const schema = obj({

@@ -7,6 +7,7 @@ import {
   type HookRegistration,
   hook,
   type JsonObject,
+  type TaskId,
   type ToolExecutionResult,
   type ToolHookCall,
   type ToolHooks,
@@ -17,7 +18,12 @@ import type { Permissions } from "./permissions.ts";
 import type { ToolDispatch } from "./tool-dispatch.ts";
 import type { ToolRounds } from "./tool-round.ts";
 
-export const defaults: ChatHooks = {};
+export interface ToolServices {
+  timeline?: ToolTimeline;
+  isDiscoveryTool(name: string): boolean;
+  approvalDetails?(name: string): JsonObject | undefined;
+  waitForTerminal(id: TaskId): Promise<void>;
+}
 
 export interface ToolTimeline {
   beforeTool(
@@ -39,13 +45,11 @@ export function registerHooks(
   permissions: Permissions,
   rounds: ToolRounds,
   dispatch: ToolDispatch,
-  timeline?: ToolTimeline,
-  isDiscoveryTool?: (name: string) => boolean,
-  approvalDetails?: (name: string) => JsonObject | undefined,
+  { timeline, isDiscoveryTool, approvalDetails }: ToolServices,
 ): HookRegistration[] {
   const { prePrompt, preCompletion, preTool, beforeToolAttempt, postTool } = handlers;
   // Discovery is transport, not a grant. Every nested call goes through the full chain.
-  const discovery = (call: ToolHookCall): boolean => !call.parent && !!isDiscoveryTool?.(call.name);
+  const discovery = (call: ToolHookCall): boolean => !call.parent && isDiscoveryTool(call.name);
   const before: ToolHooks["beforeTool"] = async (call, api, ctx) => {
     await beforeToolAttempt?.(call, api, ctx);
     if (discovery(call)) return undefined;
@@ -74,7 +78,7 @@ export function registerHooks(
       return undefined;
     }
     let decision = await permissions.check(call, api, ctx, approvalDetails?.(call.name));
-    permissions.checked?.(call, decision);
+    permissions.reviewer?.checked(call, decision);
     if (decision.kind === "deny") return { block: decision.block };
     await rounds.wait(call, api, ctx);
     // An earlier call can change the target or the user's instructions while
@@ -85,18 +89,14 @@ export function registerHooks(
     ) {
       if (await decision.pathsChanged()) return { block: `Permission denied for ${call.name}.` };
       decision = await permissions.check(call, api, ctx, approvalDetails?.(call.name));
-      permissions.checked?.(call, decision);
+      permissions.reviewer?.checked(call, decision);
       if (decision.kind === "deny") return { block: decision.block };
     }
     await dispatch.validate(call.name, decision, ctx);
     dispatch.approve({ ...call, arguments: decision.arguments }, api, decision);
     return { arguments: decision.arguments };
   };
-  const beforeRequest: GenerationHooks["beforeRequest"] = async (
-    request,
-    api,
-    ctx,
-  ): Promise<Awaited<ReturnType<GenerationHooks["beforeRequest"]>>> => {
+  const beforeRequest: GenerationHooks["beforeRequest"] = async (request, api, ctx) => {
     if (!prePrompt) return undefined;
     const edited = await prePrompt(
       { messages: request.messages, purpose: { kind: "generation" } },

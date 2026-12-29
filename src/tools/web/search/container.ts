@@ -1,7 +1,8 @@
 import { setTimeout } from "node:timers/promises";
-import { ContainerRuntime } from "../../core/container/index.ts";
+import { type ContainerInspector, ContainerRuntime } from "../../core/container/index.ts";
 import { deadline } from "../http.ts";
-import { inspectManaged, serviceLabel, serviceName } from "./service-inspect.ts";
+import { serviceLabel, serviceName } from "./identity.ts";
+import { inspectManaged } from "./service-inspect.ts";
 
 // Multi-architecture manifest for SearXNG 2026.12.26-34c191342.
 export const searchImage =
@@ -28,7 +29,7 @@ function validId(value: string): boolean {
   return /^[a-f0-9]{64}$/.test(value);
 }
 
-async function port(runtime: ContainerRuntime, id: string, signal: AbortSignal): Promise<URL> {
+async function port(runtime: ContainerInspector, id: string, signal: AbortSignal): Promise<URL> {
   const mapping = await runtime.capture({ action: "port", args: [id, "8080/tcp"] }, signal);
   const match = /^127\.0\.0\.1:(\d{1,5})$/.exec(mapping);
   const parsed = Number(match?.[1]);
@@ -38,7 +39,7 @@ async function port(runtime: ContainerRuntime, id: string, signal: AbortSignal):
 }
 
 async function verifiedEndpoint(
-  runtime: ContainerRuntime,
+  runtime: ContainerInspector,
   id: string,
   signal: AbortSignal,
 ): Promise<URL> {
@@ -46,10 +47,7 @@ async function verifiedEndpoint(
   return port(runtime, id, signal);
 }
 
-async function existingService(
-  runtime: ContainerRuntime,
-  signal: AbortSignal,
-): Promise<string | undefined> {
+async function namedServices(runtime: ContainerInspector, signal: AbortSignal): Promise<string[]> {
   signal.throwIfAborted();
   const rows = await runtime.capture(
     {
@@ -64,9 +62,16 @@ async function existingService(
     },
     signal,
   );
-  const candidates = rows.split("\n").filter((line: string): boolean => {
+  return rows.split("\n").filter((line: string): boolean => {
     return line.trim().split(/\s+/)[1] === serviceName;
   });
+}
+
+async function existingService(
+  runtime: ContainerInspector,
+  signal: AbortSignal,
+): Promise<string | undefined> {
+  const candidates = await namedServices(runtime, signal);
   if (candidates.length > 1)
     throw new Error("Multiple SearXNG containers exist; refusing to choose one.");
   const candidate = candidates[0];
@@ -79,7 +84,9 @@ async function existingService(
   return undefined;
 }
 
-export function describeManagedSearch(runtime: ContainerRuntime): Readonly<Record<string, string>> {
+export function describeManagedSearch(
+  runtime: ContainerInspector,
+): Readonly<Record<string, string>> {
   return {
     runtime: runtime.identity,
     image: searchImage,
@@ -109,7 +116,7 @@ async function waitReady(endpoint: URL, signal: AbortSignal | undefined): Promis
 }
 
 async function launchService(
-  runtime: ContainerRuntime,
+  runtime: ContainerInspector,
   signal: AbortSignal,
   onLaunch?: LaunchObserver,
 ): Promise<string> {
@@ -147,7 +154,7 @@ async function launchService(
 }
 
 export async function managedEndpoint(
-  runtime: ContainerRuntime,
+  runtime: ContainerInspector,
   signal?: AbortSignal,
   onLaunch?: LaunchObserver,
 ): Promise<URL> {
@@ -164,21 +171,7 @@ export async function cleanSearch(): Promise<boolean> {
   let stopped = false;
   for await (const runtime of ContainerRuntime.available()) {
     const signal = AbortSignal.timeout(30000);
-    const rows = await runtime.capture(
-      {
-        action: "ps",
-        options: [
-          "--no-trunc",
-          "--filter",
-          `label=${serviceLabel}`,
-          "--format",
-          "{{.ID}} {{.Names}}",
-        ],
-      },
-      signal,
-    );
-    for (const line of rows.split("\n")) {
-      if (!line.trim() || line.trim().split(/\s+/)[1] !== serviceName) continue;
+    for (const line of await namedServices(runtime, signal)) {
       const [id, containerName] = line.split(/\s+/);
       if (!id || !validId(id) || containerName !== serviceName) continue;
       await inspectManaged(runtime, id, searchImage, searchStart, signal);

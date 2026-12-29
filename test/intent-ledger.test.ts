@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
+import type { JsonValue } from "@earendil-works/chord/json";
 import {
   type AssistantMessage,
   type ClassifierContext,
@@ -13,6 +14,7 @@ import {
 } from "@earendil-works/pi-ai";
 import { CompactionEntry, type EntryRecord, UserEntry } from "@earendil-works/pi-durable";
 import { createRuntime } from "../src/chat/harness.ts";
+import { reviewContext } from "../src/chat/review-context.ts";
 import { SessionStore } from "../src/chat/session-store.ts";
 import { openChat } from "../src/chat.ts";
 import { fauxModels, fauxUse, withClassifier } from "./faux-models.ts";
@@ -136,4 +138,37 @@ test("intelligent review retains genuine intent across compaction and reopen, un
   assert.equal(reviews.length, 2);
   const { userRequests: resetRequests } = reviews[1]?.state ?? {};
   assert.deepEqual(resetRequests, ["Replace the note after reset"]);
+});
+
+test("restricted review history omits transformed batch results", (): void => {
+  const path = "/project/.agents/skills/example/SKILL.md";
+  const snapshot = {
+    transcript: [],
+    userRequests: ["Read the instructions"],
+    isCurrent: (): boolean => true,
+    history: [
+      { role: "local", name: "read_file", args: { path }, text: "private skill text" },
+      { role: "local", name: "subagent", text: "private agent text" },
+      { role: "result", text: "excerpt: private" },
+    ],
+  };
+  for (const disclosure of [
+    { skillInstructions: "none" },
+    { subagentMessages: "metadata" },
+    {},
+  ] as const) {
+    const state = reviewContext({
+      snapshot,
+      config: { disclosure },
+      operation: {},
+      project: undefined,
+      skills: new Set([path]),
+      clean: (value: JsonValue): JsonValue => value,
+    });
+    assert.ok(state);
+    assert.equal(
+      JSON.stringify(state).includes("excerpt: private"),
+      !Object.keys(disclosure).length,
+    );
+  }
 });

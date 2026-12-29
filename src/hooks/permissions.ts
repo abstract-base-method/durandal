@@ -25,6 +25,17 @@ export type ReviewDecision =
   | { kind: "ask"; reason?: string }
   | { kind: "allow"; isCurrent(): boolean; verify?: () => Promise<boolean> };
 
+export interface PermissionReviewer {
+  review(
+    call: ToolHookCall,
+    api: HookApi,
+    ctx: Context,
+    details: JsonObject,
+    supplied: JsonObject,
+  ): Promise<ReviewDecision>;
+  checked(call: ToolHookCall, decision: PermissionDecision): void;
+}
+
 export class Permissions implements Approvals {
   private readonly base: string;
   private readonly initial: Policy;
@@ -35,15 +46,8 @@ export class Permissions implements Approvals {
   containers?: Containers;
   prompt: Approvals["prompt"];
   onApproval?: (call: ToolHookCall, waiting: boolean) => void;
-  review?: (
-    call: ToolHookCall,
-    api: HookApi,
-    ctx: Context,
-    details: JsonObject,
-    supplied: JsonObject,
-  ) => Promise<ReviewDecision>;
+  reviewer?: PermissionReviewer;
   changed?: () => void;
-  checked?: (call: ToolHookCall, decision: PermissionDecision) => void;
   private readonly instructionRead: ((canonicalPath: string) => boolean) | undefined;
 
   constructor(
@@ -128,12 +132,11 @@ export class Permissions implements Approvals {
     const { path } = args;
     const transfer = name === "copy_to_container" || name === "extract_container_files";
     const target = await this.target(path, !transfer);
-    const decide = (): "allow" | "deny" | "ask" =>
+    const decide = (): ReturnType<SessionGrants["decide"]> =>
       this.grants.decide(name, target, policyRule(this.policy, name, access.automatic), instance);
-    const effectiveArguments = (): JsonObject =>
-      target.kind === "none" ? args : { ...args, path: target.path };
+    const effective = target.kind === "none" ? args : { ...args, path: target.path };
     const promptedArguments = (): JsonObject => {
-      const result = structuredClone(effectiveArguments());
+      const result = structuredClone(effective);
       const details = access.pinned ?? displayArguments;
       if (details) result["authorizationDetails"] = structuredClone(details);
       return result;
@@ -148,14 +151,14 @@ export class Permissions implements Approvals {
       kind: "allow",
       ...(trackLaunch && { trackLaunch }),
       pathsChanged,
-      arguments: { ...effectiveArguments(), ...access.pinned },
+      arguments: { ...effective, ...access.pinned },
       isCurrent: (): boolean =>
         this.policy === policySnapshot && this.policyRevision === revision && reviewIsCurrent(),
       basis,
     });
     // Do not let an alias discard an ignored component of the requested host path.
     if (
-      (name === "copy_to_container" || name === "extract_container_files") &&
+      transfer &&
       (typeof path !== "string" ||
         target.kind === "none" ||
         resolve(this.base, path) !== target.path)
@@ -170,8 +173,7 @@ export class Permissions implements Approvals {
       ctx.abortSignal?.throwIfAborted();
       const decision = decide();
       if (decision === "deny") return blocked;
-      if (decision === "allow")
-        return allowed(this.grants.explicitlyAllows(name, target, instance) ? "session" : "policy");
+      if (decision !== "ask") return allowed(decision);
       if (
         (name === "read_file" || name === "read_content") &&
         target.kind !== "none" &&
@@ -193,9 +195,9 @@ export class Permissions implements Approvals {
       const policy = this.policy;
       const revision = this.policyRevision;
       let reason: string | undefined;
-      if (policy.mode === "intelligent" && this.review) {
-        const review = await this.review(
-          { ...call, arguments: structuredClone(effectiveArguments()) },
+      if (policy.mode === "intelligent" && this.reviewer) {
+        const review = await this.reviewer.review(
+          { ...call, arguments: structuredClone(effective) },
           api,
           ctx,
           {
@@ -211,10 +213,7 @@ export class Permissions implements Approvals {
         ctx.abortSignal?.throwIfAborted();
         const decision = decide();
         if (decision === "deny") return blocked;
-        if (decision === "allow")
-          return allowed(
-            this.grants.explicitlyAllows(name, target, instance) ? "session" : "policy",
-          );
+        if (decision !== "ask") return allowed(decision);
         // A verdict applies only to this call under the policy that requested it.
         if (
           review.kind === "allow" &&

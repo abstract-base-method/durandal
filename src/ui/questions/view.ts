@@ -2,9 +2,14 @@ import type { Answer } from "@durandal/tools/answer";
 import type { Question } from "@durandal/tools/question";
 import { matchesKey, truncateToWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { style } from "../style.ts";
+import { escapeTerminalText } from "../terminal-text.ts";
 import { QuestionField } from "./field.ts";
 
-const { dim, accent, bold, clean } = style;
+const { dim, accent, bold } = style;
+
+function questionText(text: string, multiline: boolean = false): string {
+  return escapeTerminalText(text.replaceAll("\\", "\\\\"), multiline);
+}
 
 export class QuestionView {
   private readonly field: QuestionField;
@@ -39,7 +44,7 @@ export class QuestionView {
   render(width: number, height: number, progress: string): string[] {
     const inner = Math.max(1, width - 4);
     const { question, choices, selected, cursor, input, multiple, error } = this.field;
-    const body = wrapTextWithAnsi(clean(question.question), inner).map(
+    const body = wrapTextWithAnsi(questionText(question.question, true), inner).map(
       (line: string): string => `  ${bold(line)}`,
     );
     let active = 0;
@@ -50,7 +55,7 @@ export class QuestionView {
         if (focused) active = body.length;
         const check =
           multiple && index < choices.length ? (selected.has(index) ? "[x] " : "[ ] ") : "";
-        const rows = wrapTextWithAnsi(check + clean(label), Math.max(1, inner - 2));
+        const rows = wrapTextWithAnsi(check + questionText(label), Math.max(1, inner - 2));
         for (const [i, row] of rows.entries()) {
           body.push(i ? `    ${row}` : ` ${style.choice(row, focused)}`);
         }
@@ -74,7 +79,7 @@ export class QuestionView {
     const scroll = max ? " · PgUp/PgDn" : "";
     return [
       border,
-      `  ${accent(progress)}${dim(` · ${question.type}${scroll}`)}`,
+      `  ${accent(escapeTerminalText(progress))}${dim(` · ${question.type}${scroll}`)}`,
       ...body.slice(this.offset, this.offset + this.pageSize),
       ...footer,
       border,

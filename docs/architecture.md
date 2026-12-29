@@ -80,31 +80,31 @@ flowchart TD
     click Input href "../src/chat/session.ts#L14" "Prompt definition"
     click Queue href "../src/ui/turn-queue.ts#L11" "TurnQueue interface"
     click Chat href "../src/chat/session.ts#L30" "Chat interface"
-    click Turn href "../src/chat/turn.ts#L14" "ActiveTurn interface and TurnRunner"
-    click Active href "../src/chat/harness.ts#L47" "ActiveSession interface"
-    click Submit href "../src/chat/turn.ts#L127" "TurnRunner.submit"
+    click Turn href "../src/chat/turn.ts#L13" "ActiveTurn interface and TurnRunner"
+    click Active href "../src/chat/harness.ts#L49" "ActiveSession interface"
+    click Submit href "../src/chat/turn.ts#L120" "TurnRunner.submit"
     click Request href "../src/hooks/handlers.ts#L10" "PromptRequest definition"
     click Model href "https://github.com/earendil-works/pi/blob/v1.11.0/packages/ai/src/types.ts#L585" "AssistantMessage interface"
-    click Discovery href "../src/tools/index.ts#L194" "Discovery tool registrations"
+    click Discovery href "../src/tools/index.ts#L210" "Discovery tool registrations"
     click PreTool href "../src/hooks/handlers.ts#L45" "ChatHooks interface"
-    click Decision href "../src/hooks/permissions.ts#L11" "PermissionDecision definition"
+    click Decision href "../src/hooks/permissions.ts#L13" "PermissionDecision definition"
     click Dispatch href "../src/hooks/tool-dispatch.ts#L16" "ToolDispatch class"
     click Tool href "../src/tools/core/tool.ts#L11" "ToolModule interface"
     click Result href "https://github.com/earendil-works/pi/blob/v1.11.0/packages/durable/src/harness/types.ts#L217" "ToolExecutionResult definition"
     click Settled href "https://github.com/earendil-works/pi/blob/v1.11.0/packages/durable/src/harness/types.ts#L139" "Submission interface"
-    click Steering href "../src/chat/goal-steering.ts#L29" "GoalSteering class"
+    click Steering href "../src/chat/goal-steering.ts#L34" "GoalSteering class"
     click Review href "../src/chat/goal.ts#L39" "GoalReview interface"
-    click Stop href "../src/chat/turn.ts#L45" "TurnRunner.abort"
-    click Finish href "../src/chat/turn.ts#L116" "TurnRunner cleanup"
-    click Timeline href "../src/hooks/defaults.ts#L22" "ToolTimeline interface"
+    click Stop href "../src/chat/turn.ts#L44" "TurnRunner.abort"
+    click Finish href "../src/chat/turn.ts#L109" "TurnRunner cleanup"
+    click Timeline href "../src/hooks/defaults.ts#L28" "ToolTimeline interface"
     click View href "../src/chat/line.ts#L44" "Line definition"
 ```
 
 The following contract links also work in diagram renderers with click actions disabled. Pi links use the v1.11.0 source pinned in [package.json](../package.json).
 
 - **Admission** — [`Prompt`](../src/chat/session.ts#L14), [`TurnQueue`](../src/ui/turn-queue.ts#L11), [`Chat`](../src/chat/session.ts#L30),
-  [`Turn`](../src/chat/turn.ts#L12), [`ActiveTurn`](../src/chat/turn.ts#L14), [`TurnBudgetLimits`](../src/chat/turn-budget.ts#L1).
-- **Session and settlement** — [`Runtime`](../src/chat/harness.ts#L53), [`ActiveSession`](../src/chat/harness.ts#L47),
+  [`Turn`](../src/chat/turn.ts#L11), [`ActiveTurn`](../src/chat/turn.ts#L13), [`TurnBudgetLimits`](../src/chat/turn-budget.ts#L1).
+- **Session and settlement** — [`Runtime`](../src/chat/harness.ts#L55), [`ActiveSession`](../src/chat/harness.ts#L49),
   [`Conversation`](https://github.com/earendil-works/pi/blob/v1.11.0/packages/durable/src/harness/types.ts#L938),
   [`InputSubmissionDraft`](https://github.com/earendil-works/pi/blob/v1.11.0/packages/durable/src/harness/types.ts#L132),
   [`Submission`](https://github.com/earendil-works/pi/blob/v1.11.0/packages/durable/src/harness/types.ts#L139),
@@ -115,16 +115,16 @@ The following contract links also work in diagram renderers with click actions d
   [`HookApi`](https://github.com/earendil-works/pi/blob/v1.11.0/packages/durable/src/harness/types.ts#L1087),
   [`Models`](https://github.com/earendil-works/pi/blob/v1.11.0/packages/ai/src/models.ts#L268),
   [`AssistantMessage`](https://github.com/earendil-works/pi/blob/v1.11.0/packages/ai/src/types.ts#L585).
-- **Tool authorization and execution** — [`Approvals`](../src/hooks/approvals.ts#L5), [`PermissionDecision`](../src/hooks/permissions.ts#L11),
-  [`RunBatch`](../src/tools/use/invoke.ts#L10), [`ToolRounds`](../src/hooks/tool-round.ts#L19), [`ToolDispatch`](../src/hooks/tool-dispatch.ts#L16),
+- **Tool authorization and execution** — [`Approvals`](../src/hooks/approvals.ts#L7), [`PermissionDecision`](../src/hooks/permissions.ts#L13),
+  [`RunBatch`](../src/tools/use/invoke.ts#L10), [`ToolRounds`](../src/hooks/tool-round.ts#L20), [`ToolDispatch`](../src/hooks/tool-dispatch.ts#L16),
   [`ToolModule`](../src/tools/core/tool.ts#L11), [`ToolContext`](../src/tools/core/tool.ts#L9),
   [`ToolHookCall`](https://github.com/earendil-works/pi/blob/v1.11.0/packages/durable/src/harness/types.ts#L1255),
   [`ToolHooks`](https://github.com/earendil-works/pi/blob/v1.11.0/packages/durable/src/harness/types.ts#L1262),
   [`ToolRegistration`](https://github.com/earendil-works/pi/blob/v1.11.0/packages/durable/src/harness/types.ts#L444),
   [`ToolExecutionApi`](https://github.com/earendil-works/pi/blob/v1.11.0/packages/durable/src/harness/types.ts#L300),
   [`ToolExecutionResult`](https://github.com/earendil-works/pi/blob/v1.11.0/packages/durable/src/harness/types.ts#L217).
-- **Goal review** — [`GoalSteering`](../src/chat/goal-steering.ts#L29), [`GoalReviewEvidence`](../src/chat/goal-steering.ts#L14), [`GoalReview`](../src/chat/goal.ts#L39).
-- **Timeline and rendering** — [`ToolTimeline`](../src/hooks/defaults.ts#L22), [`Timeline`](../src/chat/timeline.ts#L40), [`ToolLine`](../src/chat/line.ts#L3), [`Line`](../src/chat/line.ts#L44),
+- **Goal review** — [`GoalSteering`](../src/chat/goal-steering.ts#L34), [`GoalReviewEvidence`](../src/chat/goal-steering.ts#L14), [`GoalReview`](../src/chat/goal.ts#L39).
+- **Timeline and rendering** — [`ToolTimeline`](../src/hooks/defaults.ts#L28), [`Timeline`](../src/chat/timeline.ts#L40), [`ToolLine`](../src/chat/line.ts#L3), [`Line`](../src/chat/line.ts#L44),
   [`Transcript`](../src/ui/transcript.ts#L26),
   [`ToolResultMessage`](https://github.com/earendil-works/pi/blob/v1.11.0/packages/ai/src/types.ts#L637),
   [`Message`](https://github.com/earendil-works/pi/blob/v1.11.0/packages/ai/src/types.ts#L655).
@@ -135,7 +135,7 @@ The harness executes tool calls sequentially within each conversation. A [tool r
 
 The [goal review limit](../src/chat/turn-budget.ts) defaults to eight reviews per `/goal` request. Set `turnBudget.goalReviews` in trusted configuration or `ChatOptions.turnBudget.goalReviews` in embedded applications. The [turn runner](../src/chat/turn.ts) counts reviews only when there is no pending steering. If another review would exceed the limit, the goal stops.
 
-Title and goal-label requests share the provider concurrency limit and have a short independent timeout.
+Turns, titles and goal labels wait for pending [model changes](../src/chat/model-selection.ts) in selection order. A change made during generation takes effect at the next submission. Title and goal-label requests share the provider concurrency limit and have a short independent timeout.
 
 Agents share [session grants](hooks.md#session-grants) and a [file writer](../src/tools/core/file-writer.ts). The writer queues `write_file` and `write_content` operations. For a range edit, it reads, transforms, and writes the file before starting the next edit. An earlier edit can still shift line numbers. Assign separate files to agents when possible.
 
@@ -143,7 +143,7 @@ Durandal records child tasks, agent messages and goal feedback with their source
 
 ## Add commands and flags
 
-Define a slash command in `src/commands/` and add it to the [command registry](../src/commands/index.ts). The command owns its description, aliases, argument label, and shortcut. Use `[query]` for an optional argument or `<request>` for a required one. Omitting the label makes dispatch reject arguments. Completion, `/help`, and `--help` read the same definitions.
+Add simple slash commands to the [command registry](../src/commands/index.ts). Keep commands with their own logic in separate modules, like [goal](../src/commands/goal.ts). The command owns its description, aliases, argument label, and shortcut. Use `[query]` for an optional argument or `<request>` for a required one. Omitting the label makes dispatch reject arguments. Completion, `/help`, and `--help` read the same definitions.
 
 Declare a CLI flag in the [flag registry](../src/cli/flags.ts). Both `parseArgs` and `--help` read that registry. Apply configuration overrides and fallback values in [parseOptions](../src/cli/parse-options.ts) so an omitted flag leaves configured values intact.
 

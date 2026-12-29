@@ -12,6 +12,7 @@ interface Evidence {
   skills: ReadonlySet<string>;
   clean: (value: JsonValue) => JsonValue;
 }
+
 export function reviewContext({
   snapshot,
   config,
@@ -67,34 +68,18 @@ export function reviewContext({
   for (const entry of snapshot.history)
     if (entry["role"] === "result" && typeof entry["text"] === "string")
       visibleResults.add(entry["text"]);
-  const restrictedResults = new Set<string>();
-  for (const entry of snapshot.history) {
-    const { role, text, args, name } = entry;
-    if (role !== "local" || typeof text !== "string") continue;
-    const isSkill =
-      args &&
-      typeof args === "object" &&
-      !Array.isArray(args) &&
-      typeof args["path"] === "string" &&
-      skills.has(args["path"]);
-    if (
-      (isSkill && !visible(visibility.skillInstructions)) ||
-      (name === "subagent" && !visible(visibility.subagentMessages))
-    )
-      restrictedResults.add(text);
-  }
+  const showLocal = (level: string, text: string): boolean =>
+    level === "full" || (level === "model-visible" && visibleResults.has(text));
+  // A use result can combine, truncate or transform multiple nested outputs.
+  // Without source attribution it cannot prove that restricted text is absent.
+  const showBatchResults =
+    visible(visibility.skillInstructions) && visible(visibility.subagentMessages);
   for (const entry of snapshot.history.toReversed()) {
     const { role, text, args, ...metadata } = entry;
     const local = role === "local";
-    const skill =
-      local &&
-      args &&
-      typeof args === "object" &&
-      !Array.isArray(args) &&
-      typeof args["path"] === "string" &&
-      skills.has(args["path"])
-        ? args["path"]
-        : undefined;
+    const target =
+      local && args && typeof args === "object" && !Array.isArray(args) ? args["path"] : undefined;
+    const skill = typeof target === "string" && skills.has(target) ? target : undefined;
     const level =
       role === "agent"
         ? visibility.subagentMessages
@@ -109,28 +94,13 @@ export function reviewContext({
         const path = relative(operation["base"], skill);
         item["origin"] = isAbsolute(path) || path.startsWith("../") ? "personal" : "project";
       }
-      item["selection"] = snapshot.userRequests.some((s: string): boolean =>
-        s.includes("/skill " + skill.split("/").at(-2)),
-      )
-        ? "requested"
-        : "agent";
     }
     if (
       typeof text === "string" &&
-      (local
-        ? level === "full" || (level === "model-visible" && visibleResults.has(text))
-        : visible(level)) &&
-      (!skill ||
-        (visible(visibility.skillInstructions) &&
-          (visibility.skillInstructions === "full" || visibleResults.has(text)))) &&
-      !(
-        role === "result" &&
-        [...restrictedResults].some(
-          (value: string): boolean =>
-            !!value && (text.includes(value) || text.includes(JSON.stringify(value).slice(1, -1))),
-        )
-      ) &&
-      !(metadata["name"] === "subagent" && !visible(visibility.subagentMessages))
+      (local ? showLocal(level, text) : visible(level)) &&
+      (!skill || showLocal(visibility.skillInstructions, text)) &&
+      (role !== "result" || showBatchResults) &&
+      (metadata["name"] !== "subagent" || visible(visibility.subagentMessages))
     ) {
       item["text"] = text.slice(0, 4096);
       if (text.length > 4096) item["truncated"] = true;

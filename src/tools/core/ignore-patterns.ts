@@ -1,6 +1,7 @@
 import { constants } from "node:fs";
 import { lstat, open } from "node:fs/promises";
 import { basename, matchesGlob, relative, sep } from "node:path";
+import { regularFile, sameInode } from "./file-identity.ts";
 
 export async function rulesFile(path: string): Promise<string> {
   try {
@@ -15,12 +16,7 @@ export async function rulesFile(path: string): Promise<string> {
     let source: string;
     try {
       const opened = await handle.stat();
-      if (
-        !opened.isFile() ||
-        opened.nlink !== 1 ||
-        opened.dev !== stat.dev ||
-        opened.ino !== stat.ino
-      )
+      if (!regularFile(opened) || !sameInode(opened, stat))
         throw new Error("Ignore file changed while opening.");
       const bytes = Buffer.allocUnsafe(256 * 1024 + 1);
       let offset = 0;

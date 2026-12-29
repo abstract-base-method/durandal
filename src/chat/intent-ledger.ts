@@ -10,6 +10,7 @@ import {
   type HookApi,
   InboxDoc,
   type InboxItem,
+  type InputSubmissionDraft,
   type JsonObject,
   ResetEntry,
   UserEntry,
@@ -44,24 +45,31 @@ export class IntentLedger {
   private unavailable = false;
   private pending = 0;
 
-  accepted(): void {
-    this.revision += 1;
+  submitted({ entry }: InputSubmissionDraft): void {
+    if (!entry) this.revision += 1;
+    else if (entry.kind === goalEvent.kind) {
+      const { data } = entry;
+      if (!data || typeof data !== "object" || Array.isArray(data)) return;
+      if (data["goal"] === "start") this.revision += 1;
+      if (data["goal"] === "steer") this.admitted();
+    }
   }
+
   queue(): void {
     this.revision += 1;
     this.pending += 1;
   }
+
   admitted(): void {
     this.pending = Math.max(0, this.pending - 1);
   }
+
   failedAdmission(): void {
     this.pending = 0;
-    this.invalidate();
-  }
-  invalidate(): void {
     this.revision += 1;
     this.unavailable = true;
   }
+
   reset(): void {
     this.revision += 1;
     this.pending = 0;

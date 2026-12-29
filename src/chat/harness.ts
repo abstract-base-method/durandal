@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { createHooks, promptHookMessages } from "@durandal/hooks";
 import type { Approvals } from "@durandal/hooks/approvals";
+import type { PromptHook } from "@durandal/hooks/handlers";
 import {
   createTools,
   discoverTools,
@@ -11,8 +12,6 @@ import {
   WebPolicy,
   withDiscovery,
 } from "@durandal/tools";
-import type { Answer } from "@durandal/tools/answer";
-import type { Question } from "@durandal/tools/question";
 import type { Questions } from "@durandal/tools/questions";
 import { type Context, BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import { copyJson } from "@earendil-works/chord/json";
@@ -87,11 +86,7 @@ export async function createRuntime(
   });
   await projectInstructions.launch(options.signal);
   const skills = skillCatalog(options.tools ? [] : await discoverSkills(base, options.signal));
-  const prePrompt: NonNullable<NonNullable<ChatOptions["hooks"]>["prePrompt"]> = async (
-    request,
-    api,
-    context,
-  ) => {
+  const prePrompt: PromptHook = async (request, api, context) => {
     if (!api || request.purpose.kind !== "generation")
       throw new Error("Missing generation context.");
     const projected = await projectPromptProvenance(request.messages, api, context);
@@ -143,31 +138,24 @@ export async function createRuntime(
     projectInstructions,
     skills,
   });
-  permissions.checked = reviewer.checked;
-  permissions.review = reviewer.review;
+  permissions.reviewer = reviewer;
   const timers = new SessionTimers();
-  const questions: Questions = {
-    prompt: undefined,
-    answered: async (
-      items: readonly Question[],
-      answers: Answer[],
-      id: ConversationId,
-    ): Promise<void> => {
-      const root = timeline.root;
-      if (!root) throw new Error("No active session");
-      intent.queue();
-      try {
-        const data = { agent: agentId(id), questions: copyJson(items), answers: copyJson(answers) };
-        await root.commit(async (tx: Tx): Promise<void> => {
-          await tx.appendEntry(answerEvent, root.id, { data });
-        }, ctx);
-        intent.admitted();
-      } catch (error: unknown) {
-        intent.failedAdmission();
-        throw error;
-      }
-    },
+  const answered: NonNullable<Questions["answered"]> = async (items, answers, id) => {
+    const root = timeline.root;
+    if (!root) throw new Error("No active session");
+    intent.queue();
+    try {
+      const data = { agent: agentId(id), questions: copyJson(items), answers: copyJson(answers) };
+      await root.commit(async (tx: Tx): Promise<void> => {
+        await tx.appendEntry(answerEvent, root.id, { data });
+      }, ctx);
+      intent.admitted();
+    } catch (error: unknown) {
+      intent.failedAdmission();
+      throw error;
+    }
   };
+  const questions: Questions = { prompt: undefined, answered };
   let agents: Agents | undefined;
   const transit: Transit = async (...args) => {
     if (!agents) throw new Error("No active session.");

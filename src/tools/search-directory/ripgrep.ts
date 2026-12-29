@@ -1,6 +1,7 @@
 import { lstat, realpath } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { compile, int, lit, obj, str } from "@earendil-works/pi-schema";
+import { regularFile } from "../core/file-identity.ts";
 import { runMatcher } from "../core/index.ts";
 import type { Hit, SearchEngine } from "./engine.ts";
 
@@ -79,7 +80,7 @@ export const ripgrep: SearchEngine = async (directory, { target, pattern }, sign
     for (const file of batch) {
       const full = join(path, file.replace(/^\.\//, ""));
       const stat = await lstat(full);
-      if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1)
+      if (!regularFile(stat))
         throw new Error(`Search target is not a singly linked regular file: ${file}`);
       if (stat.size > 1024 * 1024) throw new Error(`Search file exceeds 1048576 bytes: ${file}`);
       if ((await realpath(full)) !== resolve(full)) throw new Error(`Search path changed: ${file}`);

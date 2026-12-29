@@ -1,15 +1,15 @@
 import type { TaskId } from "@earendil-works/pi-durable";
-import { serviceName } from "../../web/search/service-inspect.ts";
-import type { ContainerRuntime } from "./runtime.ts";
+import { serviceLabelKey, serviceLabelValue, serviceName } from "../../web/search/identity.ts";
+import type { ContainerInspector } from "./runtime.ts";
 
 const fullId = /^[a-f0-9]{64}$/;
 
 export class ContainerInstances {
-  private readonly runtime: ContainerRuntime;
+  private readonly runtime: ContainerInspector;
   private readonly launched = new Set<string>();
   private readonly pending = new Map<TaskId, (image: string) => void>();
 
-  constructor(runtime: ContainerRuntime) {
+  constructor(runtime: ContainerInspector) {
     this.runtime = runtime;
   }
 
@@ -54,7 +54,7 @@ export class ContainerInstances {
     const result = await this.inspect(
       "container",
       reference,
-      '\n{{.Name}}\n{{with .Config.Labels}}{{index . "io.durandal.service"}}{{end}}',
+      `\n{{.Name}}\n{{with .Config.Labels}}{{index . "${serviceLabelKey}"}}{{end}}`,
       signal,
     );
     const [id, name, service] = result.split("\n");
@@ -63,7 +63,7 @@ export class ContainerInstances {
       !fullId.test(id) ||
       !name ||
       name.replace(/^\//, "") === serviceName ||
-      service === "searxng"
+      service === serviceLabelValue
     )
       throw new Error("Permission denied for protected or invalid container.");
     return { id, owned: this.launched.has(id) };

@@ -1,4 +1,4 @@
-import { lstat } from "node:fs/promises";
+import { existingFile } from "./file-identity.ts";
 import { Ignore } from "./ignore.ts";
 import { type TextIdentity, textFile } from "./text-file.ts";
 import { MAX_FILE_BYTES } from "./text-file-read.ts";
@@ -19,10 +19,7 @@ async function snapshot(
   try {
     await Ignore.check(path, false, signal);
     if (current !== undefined) return current;
-    const existing = await lstat(path).catch((error: unknown): undefined => {
-      if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined;
-      throw error;
-    });
+    const existing = await existingFile(path);
     if (!existing) return "";
     if (existing.size > MAX_FILE_BYTES) return undefined;
     return await textFile.read(path, signal);
