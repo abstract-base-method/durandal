@@ -403,17 +403,28 @@ test("completion concurrency defaults to ten, accepts config and CLI overrides, 
 
 test("turn budgets merge only through trusted configuration layers", (t: TestContext): void => {
   const { options, user, local } = fixture(t);
-  user("[turnBudget]\nmodelAttempts = 64\ndurationMs = 600000");
-  local("[turnBudget]\nmodelAttempts = 1000\ngoalReviews = 32");
-  assert.deepEqual(options().turnBudget, { modelAttempts: 64, durationMs: 600000 });
-  assert.deepEqual(
-    options({ DURANDAL_CONFIG: '{"turnBudget":{"agentDepth":2}}' }, ["--trust-project"]).turnBudget,
-    { modelAttempts: 1000, durationMs: 600000, goalReviews: 32, agentDepth: 2 },
-  );
+  user("[turnBudget]\ngoalReviews = 16");
+  local("[turnBudget]\ngoalReviews = 32");
+  assert.deepEqual(options().turnBudget, { goalReviews: 16 });
+  assert.deepEqual(options({}, ["--trust-project"]).turnBudget, { goalReviews: 32 });
+  const env = { DURANDAL_CONFIG: '{"turnBudget":{"goalReviews":64}}' };
+  assert.deepEqual(options(env, ["--trust-project"]).turnBudget, { goalReviews: 64 });
+  for (const key of [
+    "modelAttempts",
+    "toolAttempts",
+    "agentLaunches",
+    "agentDepth",
+    "durationMs",
+  ]) {
+    assert.throws(
+      (): Options => options({ DURANDAL_CONFIG: JSON.stringify({ turnBudget: { [key]: 1 } }) }),
+      /turnBudget/,
+    );
+  }
   for (const value of [0, -1, 1.5, 2_147_483_648]) {
     assert.throws(
       (): Options =>
-        options({ DURANDAL_CONFIG: JSON.stringify({ turnBudget: { durationMs: value } }) }),
+        options({ DURANDAL_CONFIG: JSON.stringify({ turnBudget: { goalReviews: value } }) }),
       /turnBudget/,
     );
   }

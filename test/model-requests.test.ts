@@ -43,46 +43,39 @@ test("session and goal labels pass through the direct model redaction hook", asy
   assert.equal(directRequests, 2);
 });
 
-test("an idle label delayed into the next turn does not consume that turn's model budget", {
+test("a turn can make more than 128 model requests with one completion slot", {
   timeout: 5000,
 }, async (t: TestContext): Promise<void> => {
   const { models, faux } = fauxModels();
-  const labelReady = Promise.withResolvers<void>();
   const generationReady = Promise.withResolvers<void>();
-  const releaseLabel = Promise.withResolvers<void>();
   const releaseGeneration = Promise.withResolvers<void>();
   const chat = await openChat(new MemoryStorage(), models, {
     maxConcurrentCompletions: 1,
-    turnBudget: { modelAttempts: 1 },
     hooks: {
       async prePrompt(request: PromptRequest): Promise<void> {
-        if (request.purpose.kind === "direct") {
-          labelReady.resolve();
-          await releaseLabel.promise;
-        } else if (request.purpose.kind === "generation") {
-          generationReady.resolve();
-          await releaseGeneration.promise;
-        }
+        if (request.purpose.kind !== "generation") return;
+        generationReady.resolve();
+        await releaseGeneration.promise;
       },
     },
   });
   t.after(async (): Promise<void> => {
-    releaseLabel.resolve();
     releaseGeneration.resolve();
     await chat.close();
   });
-  faux.setResponses([fauxAssistantMessage("Delayed label"), fauxAssistantMessage("Turn answer")]);
-  const title = chat.requestTitle(
-    [{ role: "user", text: "Earlier work" }],
-    new AbortController().signal,
-  );
-  await labelReady.promise;
+  faux.setResponses([
+    ...Array.from({ length: 128 }, (): AssistantMessage => fauxAssistantMessage("Label")),
+    fauxAssistantMessage("Turn answer"),
+  ]);
   const sending = chat.send("Current work");
   await generationReady.promise;
-  releaseLabel.resolve();
-  assert.equal(await title, "Delayed label");
+  const { signal } = new AbortController();
+  for (let i = 0; i < 128; i++) {
+    assert.equal(await chat.requestGoalSummary("Current work", signal), "Label");
+  }
   releaseGeneration.resolve();
   await sending;
+  assert.equal(faux.state.callCount, 129);
   assert.equal((await chat.history()).at(-1)?.text, "Turn answer");
 });
 

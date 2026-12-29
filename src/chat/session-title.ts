@@ -2,7 +2,6 @@ import { contentText } from "@earendil-works/pi-ai";
 import type { Models } from "@earendil-works/pi-ai/models";
 import type { ModelRef } from "@earendil-works/pi-durable";
 import type { Line } from "./line.ts";
-import { registerLabelAdmission } from "./turn-budget.ts";
 
 const instructions = `Write a concise session title for this coding chat in the user's language.
 Summarize the main task in 2–7 words. For an empty chat, use a neutral starting title.
@@ -32,7 +31,6 @@ export async function requestLabel(
   selected: ModelRef,
   source: { kind: "session"; history: readonly Line[] } | { kind: "goal"; text: string },
   signal: AbortSignal,
-  admission?: () => void,
 ): Promise<string | undefined> {
   const model = models.getModel(selected.provider, selected.modelId);
   if (!model) return;
@@ -41,7 +39,6 @@ export async function requestLabel(
       ? JSON.stringify(source.text.slice(0, 6000))
       : sessionExcerpt(source.history);
   const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(15000)]);
-  if (admission) registerLabelAdmission(requestSignal, admission);
   const result = await models.completeSimple(
     model,
     {

@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { readFile, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
-import type { Answer } from "@durandal/tools/answer";
 import {
   type ClassifierContext,
   type ClassifierResult,
@@ -145,26 +144,6 @@ test("a steer during an intelligent review makes that review ask", {
   );
   await assert.rejects(readFile(path), { code: "ENOENT" });
   assert.equal(await readFile(replacement, "utf8"), "updated intent");
-});
-
-test("turn budget stops provider retries and permits the next turn", async (t: TestContext): Promise<void> => {
-  const { models, faux } = fauxModels();
-  const chat = await openChat(new MemoryStorage(), models, {
-    permissions: { mode: "allow-all" },
-    turnBudget: { modelAttempts: 1 },
-  });
-  t.after((): Promise<void> => chat.close());
-  chat.questions.prompt = async (): Promise<Answer[]> => [{ answer: true }];
-  faux.setResponses([
-    fauxAssistantMessage(
-      fauxUse("question", { questions: [{ question: "Proceed?", type: "boolean" }] }),
-      { stopReason: "toolUse" },
-    ),
-    fauxAssistantMessage("recovered"),
-  ]);
-  await assert.rejects(chat.send("Ask me a question"), /Turn budget exhausted: modelAttempts/);
-  await chat.send("Try again");
-  assert.equal((await chat.history()).at(-1)?.text, "recovered");
 });
 
 test("uncertain and unsafe reviews ask, and respect session grants", async (t: TestContext): Promise<void> => {

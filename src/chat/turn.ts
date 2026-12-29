@@ -7,7 +7,7 @@ import type { ActiveSession } from "./harness.ts";
 import type { Prompt } from "./session.ts";
 import { setupHint } from "./setup-hint.ts";
 import { goalEvent } from "./timeline.ts";
-import type { TurnBudgetExceeded } from "./turn-budget.ts";
+import { TurnBudgetExceeded } from "./turn-budget.ts";
 
 type Turn = Prompt | { kind: "resume" } | { kind: "new" };
 
@@ -69,15 +69,9 @@ export class TurnRunner {
         return;
       }
       await this.conversation.runtime.decision.ensure();
-      this.conversation.runtime.budget.begin((error: TurnBudgetExceeded): void => {
-        active.controller.abort(error);
-        const root = this.conversation.root;
-        if (root) void root.abort(ctx, { background: true }).catch((): void => {});
-      });
       if (turn.kind === "resume") {
         active.admitted = true;
         await this.conversation.root?.waitForIdle(ctx);
-        if (this.conversation.runtime.budget.error) throw this.conversation.runtime.budget.error;
         return;
       }
       if (!selection.name)
@@ -91,14 +85,16 @@ export class TurnRunner {
         await this.submit(session, { type: "input", content: turn.text }, active);
         return;
       }
+      let reviewsRemaining = this.conversation.runtime.goalReviewLimit;
       let next: InputSubmissionDraft | undefined = goalInput(turn.text, "start");
       while (next) {
         await this.submit(session, next, active, steering);
         next = steering.take();
         if (!next) {
+          if (reviewsRemaining === 0) throw new TurnBudgetExceeded();
+          reviewsRemaining -= 1;
           active.phase = "reviewing";
           this.conversation.runtime.timeline.changed?.();
-          this.conversation.runtime.budget.admit("goalReviews");
           const review = await reviewGoal(
             session.harness,
             session.root,
@@ -112,14 +108,12 @@ export class TurnRunner {
         if (next) await selection.apply(session.root);
       }
     } catch (error: unknown) {
-      const budgetError = this.conversation.runtime.budget.error;
-      if (active.admitted || budgetError) {
+      if (active.admitted) {
         // A host callback can fail after admission while durable work is still running.
         await this.conversation.root?.abort(ctx, { background: true }).catch((): void => {});
       }
-      throw budgetError ?? error;
+      throw error;
     } finally {
-      this.conversation.runtime.budget.end();
       delete active.steering;
       try {
         this.conversation.runtime.decision.validate();

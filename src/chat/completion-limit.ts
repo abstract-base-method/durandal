@@ -25,11 +25,7 @@ class QueuedStream extends AssistantMessageEventStream {
 }
 
 // Only provider work holds a slot. A parent waiting for children or user input holds none.
-export function limitCompletions(
-  models: Models,
-  limit: number = 10,
-  captureAdmission?: (signal: AbortSignal | undefined) => () => void,
-): Models {
+export function limitCompletions(models: Models, limit: number = 10): Models {
   if (!Number.isSafeInteger(limit) || limit < 1)
     throw new Error("maxConcurrentCompletions must be a positive integer.");
   let available = limit;
@@ -66,11 +62,9 @@ export function limitCompletions(
     args: Parameters<Models["streamSimple"]>,
   ): Promise<AssistantMessageEventStream> {
     const signal = args[2]?.signal;
-    const admit = captureAdmission?.(signal);
     await acquire(signal);
     try {
       signal?.throwIfAborted();
-      admit?.();
       const stream = models.streamSimple(...args);
       void stream.result().then(release, release);
       return stream;
@@ -84,11 +78,9 @@ export function limitCompletions(
     ...args: Parameters<Models["streamSimple"]>
   ): AssistantMessageEventStream => new QueuedStream(start(args));
   async function limited<T>(signal: AbortSignal | undefined, run: () => Promise<T>): Promise<T> {
-    const admit = captureAdmission?.(signal);
     await acquire(signal);
     try {
       signal?.throwIfAborted();
-      admit?.();
       return await run();
     } finally {
       release();

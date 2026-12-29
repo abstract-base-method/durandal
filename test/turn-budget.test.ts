@@ -1,32 +1,31 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
-import { TurnBudget, TurnBudgetExceeded } from "../src/chat/turn-budget.ts";
+import { type TestContext, test } from "node:test";
+import { fauxAssistantMessage } from "@earendil-works/pi-ai";
+import { MemoryStorage } from "@earendil-works/pi-durable";
+import { goalReviewLimit, TurnBudgetExceeded } from "../src/chat/turn-budget.ts";
+import { openChat } from "../src/chat.ts";
+import { fauxModels } from "./faux-models.ts";
 
-test("turn budget rejects attempts over the configured limit and recovers when the turn ends", (): void => {
-  const budget = new TurnBudget({ modelAttempts: 1 });
-  const errors: TurnBudgetExceeded[] = [];
-  budget.begin((error: TurnBudgetExceeded): void => {
-    errors.push(error);
-  });
-  budget.admit("modelAttempts");
-  assert.throws((): void => budget.admit("modelAttempts"), TurnBudgetExceeded);
-  assert.equal(errors.length, 1);
-  assert.throws((): void => budget.admit("toolAttempts"), TurnBudgetExceeded);
-  budget.end();
-  assert.doesNotThrow((): void => budget.admit("modelAttempts"));
+test("the goal review limit defaults to eight and rejects invalid overrides", (): void => {
+  assert.equal(goalReviewLimit(), 8);
+  for (const goalReviews of [0, -1, 1.5, 2_147_483_648]) {
+    assert.throws((): number => goalReviewLimit({ goalReviews }), /turnBudget.goalReviews/);
+  }
 });
 
-test("turn budget aborts its signal when its duration expires", async (): Promise<void> => {
-  const budget = new TurnBudget({ durationMs: 5 });
-  let expired: TurnBudgetExceeded | undefined;
-  budget.begin((error: TurnBudgetExceeded): void => {
-    expired = error;
-  });
-  const signal = budget.signal;
-  await new Promise<void>((resolve: () => void): void => {
-    setTimeout(resolve, 15);
-  });
-  assert.equal(expired?.kind, "durationMs");
-  assert.equal(signal?.aborted, true);
-  budget.end();
+test("goal reviews stop at the configured limit and reset for the next goal", async (t: TestContext): Promise<void> => {
+  const { models, faux } = fauxModels();
+  const chat = await openChat(new MemoryStorage(), models, { turnBudget: { goalReviews: 1 } });
+  t.after((): Promise<void> => chat.close());
+  faux.setResponses([
+    fauxAssistantMessage("First draft"),
+    fauxAssistantMessage('{"status":"continue","delta":"Revise the draft."}'),
+    fauxAssistantMessage("Revised draft"),
+    fauxAssistantMessage("Final draft"),
+    fauxAssistantMessage('{"status":"complete"}'),
+  ]);
+  await assert.rejects(chat.goal("Write a draft"), TurnBudgetExceeded);
+  assert.equal(faux.state.callCount, 3);
+  await chat.goal("Finish the draft");
+  assert.equal(faux.state.callCount, 5);
 });

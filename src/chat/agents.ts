@@ -15,7 +15,6 @@ import { agentTask } from "./agent-task.ts";
 import { instructions, recordInstructions } from "./instructions.ts";
 import { createSyntheticInput } from "./synthetic-input.ts";
 import type { Timeline } from "./timeline.ts";
-import type { TurnBudget } from "./turn-budget.ts";
 
 type Launch = Extract<AgentRequest, { action: "spawn" | "launch" }>;
 
@@ -36,12 +35,10 @@ export class Agents {
   private readonly active = new Map<string, Member>();
   private readonly harness: Harness;
   private readonly timeline: Timeline;
-  private readonly budget: TurnBudget;
 
-  constructor(harness: Harness, root: Conversation, timeline: Timeline, budget: TurnBudget) {
+  constructor(harness: Harness, root: Conversation, timeline: Timeline) {
     this.timeline = timeline;
     this.harness = harness;
-    this.budget = budget;
     this.active.set("root", { conversation: root });
   }
 
@@ -97,8 +94,6 @@ export class Agents {
   ): Promise<string> {
     if (!request.task.trim()) throw new Error("Specify a task.");
     const from = agentId(api.conversationId);
-    this.budget.checkDepth(this.depth(from) + 1);
-    this.budget.admit("agentLaunches");
     const owner =
       request.action === "launch"
         ? await api.createTask(
@@ -161,15 +156,5 @@ export class Agents {
     } finally {
       this.active.delete(id);
     }
-  }
-
-  private depth(id: string): number {
-    let depth = 0;
-    let current = this.active.get(id);
-    while (current?.parent) {
-      depth += 1;
-      current = this.active.get(current.parent);
-    }
-    return depth;
   }
 }

@@ -5,6 +5,7 @@ import {
   contentText,
   fauxAssistantMessage,
   fauxText,
+  fauxToolCall,
   type Message,
   type ToolResultMessage,
   type TranscriptContext,
@@ -135,4 +136,30 @@ test("session mode changes affect later calls and restore the original tool rule
   assert.equal(chat.permissions.mode, "by-tool");
   assert.equal(calls, 2);
   assert.equal(prompts, 1);
+});
+
+test("beforeToolAttempt observes more than 256 attempts in one turn", async (t: TestContext): Promise<void> => {
+  const { models, faux } = fauxModels();
+  const call = { name: "subagent", args: { action: "list" } };
+  const calls = Array.from({ length: 52 }, (): typeof call => call);
+  faux.setResponses([
+    ...Array.from(
+      { length: 5 },
+      (): AssistantMessage =>
+        fauxAssistantMessage(fauxToolCall("use", { calls }), { stopReason: "toolUse" }),
+    ),
+    fauxAssistantMessage("done"),
+  ]);
+  let attempts = 0;
+  const chat = await openChat(new MemoryStorage(), models, {
+    permissions: { mode: "allow-all" },
+    hooks: {
+      beforeToolAttempt(call: ToolHookCall): void {
+        if (call.name === "subagent") attempts++;
+      },
+    },
+  });
+  t.after((): Promise<void> => chat.close());
+  await chat.send("go");
+  assert.equal(attempts, 260);
 });

@@ -85,26 +85,12 @@ export async function openChat(
     async requestTitle(history: readonly Line[], signal: AbortSignal): Promise<string | undefined> {
       const model = selection.current?.model;
       if (!model || !selection.name) return;
-      const activeSignal = runtime.budget.signal;
-      return requestLabel(
-        runtime.models,
-        model,
-        { kind: "session", history },
-        activeSignal ? AbortSignal.any([signal, activeSignal]) : signal,
-        runtime.budget.captureModelAttempt(),
-      );
+      return requestLabel(runtime.models, model, { kind: "session", history }, signal);
     },
     async requestGoalSummary(text: string, signal: AbortSignal): Promise<string | undefined> {
       const model = selection.current?.model;
       if (!model || !selection.name) return;
-      const activeSignal = runtime.budget.signal;
-      return requestLabel(
-        runtime.models,
-        model,
-        { kind: "goal", text },
-        activeSignal ? AbortSignal.any([signal, activeSignal]) : signal,
-        runtime.budget.captureModelAttempt(),
-      );
+      return requestLabel(runtime.models, model, { kind: "goal", text }, signal);
     },
     newSession: (): Promise<void> => turns.run({ kind: "new" }),
     async reset(name?: string): Promise<void> {

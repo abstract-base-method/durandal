@@ -62,6 +62,19 @@ test("agents recurse on the same provider with one completion slot and shared pe
   assert.equal(view.model, `${faux.provider.id}/worker`);
 });
 
+test("a turn can launch more than sixteen agents in a single delegation chain", async (t: TestContext): Promise<void> => {
+  const { models, faux } = fauxModels();
+  const depth = 17;
+  faux.setResponses([
+    ...Array.from({ length: depth }, (): AssistantMessage => spawn("delegate")),
+    ...Array.from({ length: depth + 1 }, (): AssistantMessage => fauxAssistantMessage("done")),
+  ]);
+  const chat = await openChat(new MemoryStorage(), models, { permissions: { mode: "allow-all" } });
+  t.after((): Promise<void> => chat.close());
+  await chat.send("go");
+  assert.equal((await chat.agents("root")).nodes.length, depth + 1);
+});
+
 test("parallel peers keep running during questions and route direct and broadcast messages", {
   timeout: 5000,
 }, async (t: TestContext): Promise<void> => {

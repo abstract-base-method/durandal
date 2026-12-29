@@ -37,7 +37,7 @@ Solid edges follow execution. Dashed edges show concurrent steering, interruptio
 flowchart TD
     Input["Prompt<br/>message or goal"] --> Queue["TurnQueue.send"]
     Queue -->|when idle| Chat["Chat.send / Chat.goal"]
-    Chat --> Turn["TurnRunner.run<br/>ActiveTurn and TurnBudget"]
+    Chat --> Turn["TurnRunner.run<br/>ActiveTurn"]
     Turn --> Active["ChatConversation.activate<br/>ActiveSession"]
     Active --> Submit["Conversation.submit<br/>InputSubmissionDraft → Submission"]
 
@@ -57,7 +57,7 @@ flowchart TD
 
     Submit --> Request
     Model -->|run settles| Settled["Submission.wait<br/>Conversation.waitForIdle"]
-    Settled -->|message| Finish["TurnRunner finally<br/>end budget and apply selection"]
+    Settled -->|message| Finish["TurnRunner finally<br/>apply selection"]
     Settled -->|goal| Steering["GoalSteering<br/>push / take / reviewEvidence"]
     Settled -->|unanswered| Stop
     Queue -.->|active goal steering| Steering
@@ -67,7 +67,7 @@ flowchart TD
     Review -->|continue or new steering| Submit
     Review -->|complete, no new steering| Finish
     Review -->|blocked or failed| Stop["TurnRunner.abort / catch<br/>abort admitted work"]
-    Turn -.->|interrupt, budget exhausted, or failure| Stop
+    Turn -.->|interrupt, goal review limit, or failure| Stop
     Stop --> Finish
 
     Dispatch -.->|beforeTool| Timeline["ToolTimeline and passive entries<br/>Timeline"]
@@ -82,7 +82,7 @@ flowchart TD
     click Chat href "../src/chat/session.ts#L30" "Chat interface"
     click Turn href "../src/chat/turn.ts#L14" "ActiveTurn interface and TurnRunner"
     click Active href "../src/chat/harness.ts#L47" "ActiveSession interface"
-    click Submit href "../src/chat/turn.ts#L133" "TurnRunner.submit"
+    click Submit href "../src/chat/turn.ts#L127" "TurnRunner.submit"
     click Request href "../src/hooks/handlers.ts#L10" "PromptRequest definition"
     click Model href "https://github.com/earendil-works/pi/blob/v1.11.0/packages/ai/src/types.ts#L585" "AssistantMessage interface"
     click Discovery href "../src/tools/index.ts#L194" "Discovery tool registrations"
@@ -95,7 +95,7 @@ flowchart TD
     click Steering href "../src/chat/goal-steering.ts#L29" "GoalSteering class"
     click Review href "../src/chat/goal.ts#L39" "GoalReview interface"
     click Stop href "../src/chat/turn.ts#L45" "TurnRunner.abort"
-    click Finish href "../src/chat/turn.ts#L121" "TurnRunner cleanup"
+    click Finish href "../src/chat/turn.ts#L116" "TurnRunner cleanup"
     click Timeline href "../src/hooks/defaults.ts#L22" "ToolTimeline interface"
     click View href "../src/chat/line.ts#L44" "Line definition"
 ```
@@ -103,7 +103,7 @@ flowchart TD
 The following contract links also work in diagram renderers with click actions disabled. Pi links use the v1.11.0 source pinned in [package.json](../package.json).
 
 - **Admission** — [`Prompt`](../src/chat/session.ts#L14), [`TurnQueue`](../src/ui/turn-queue.ts#L11), [`Chat`](../src/chat/session.ts#L30),
-  [`Turn`](../src/chat/turn.ts#L12), [`ActiveTurn`](../src/chat/turn.ts#L14), [`TurnBudgetLimits`](../src/chat/turn-budget.ts#L1), [`TurnBudget`](../src/chat/turn-budget.ts#L37).
+  [`Turn`](../src/chat/turn.ts#L12), [`ActiveTurn`](../src/chat/turn.ts#L14), [`TurnBudgetLimits`](../src/chat/turn-budget.ts#L1).
 - **Session and settlement** — [`Runtime`](../src/chat/harness.ts#L53), [`ActiveSession`](../src/chat/harness.ts#L47),
   [`Conversation`](https://github.com/earendil-works/pi/blob/v1.11.0/packages/durable/src/harness/types.ts#L938),
   [`InputSubmissionDraft`](https://github.com/earendil-works/pi/blob/v1.11.0/packages/durable/src/harness/types.ts#L132),
@@ -131,11 +131,11 @@ The following contract links also work in diagram renderers with click actions d
 
 ## Coordinate concurrent work
 
-The harness executes tool calls sequentially within each conversation. A [tool round](../src/hooks/tool-round.ts) releases the next wrapper after the previous task reaches terminal settlement, including cancellation of its nested calls. To run independent tasks concurrently, the parent launches each child before it waits for any result. The `maxConcurrentCompletions` setting limits simultaneous model calls. A separate shared turn budget limits total work across the root and its children.
+The harness executes tool calls sequentially within each conversation. A [tool round](../src/hooks/tool-round.ts) releases the next wrapper after the previous task reaches terminal settlement, including cancellation of its nested calls. To run independent tasks concurrently, the parent launches each child before it waits for any result. The `maxConcurrentCompletions` setting limits simultaneous model calls. There is no per-turn limit on the total number of model requests.
 
-The default [turn budget](../src/chat/turn-budget.ts) allows 128 model attempts, 256 validated tool attempts, 16 child-agent launches, four levels of delegation, eight goal reviews, and 30 minutes of elapsed turn time. Set `[turnBudget]` in trusted configuration or use `ChatOptions.turnBudget` in embedded applications. Exhaustion stops the turn and the next turn starts with a fresh budget. Discovery wrappers and their nested operations consume tool attempts. Pi generation retries and blocking compaction consume model attempts.
+The [goal review limit](../src/chat/turn-budget.ts) defaults to eight reviews per `/goal` request. Set `turnBudget.goalReviews` in trusted configuration or `ChatOptions.turnBudget.goalReviews` in embedded applications. The [turn runner](../src/chat/turn.ts) counts reviews only when there is no pending steering. If another review would exceed the limit, the goal stops.
 
-Title and goal-label requests share the provider concurrency limit and have a short independent timeout. A label captures the active turn budget when it starts, preserving that association even if its provider request is queued.
+Title and goal-label requests share the provider concurrency limit and have a short independent timeout.
 
 Agents share [session grants](hooks.md#session-grants) and a [file writer](../src/tools/core/file-writer.ts). The writer queues `write_file` and `write_content` operations. For a range edit, it reads, transforms, and writes the file before starting the next edit. An earlier edit can still shift line numbers. Assign separate files to agents when possible.
 

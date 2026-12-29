@@ -41,7 +41,7 @@ import { removeHistoricalPromptGuidance, sanitizePromptGuidance } from "./prompt
 import { projectPromptProvenance } from "./provenance.ts";
 import { discoverSkills, skillCatalog } from "./skills.ts";
 import { Timeline } from "./timeline.ts";
-import { TurnBudget, TurnBudgetExceeded } from "./turn-budget.ts";
+import { goalReviewLimit } from "./turn-budget.ts";
 import { writeDiff } from "./write-diff.ts";
 
 export interface ActiveSession {
@@ -57,7 +57,7 @@ export interface Runtime {
   questions: Questions;
   timeline: Timeline;
   intent: IntentLedger;
-  budget: TurnBudget;
+  readonly goalReviewLimit: number;
   readonly skills: ReadonlyMap<string, string>;
   resetSession(): void;
   open(storage: Storage): Promise<ActiveSession>;
@@ -69,7 +69,7 @@ export async function createRuntime(
   base: string,
 ): Promise<Runtime> {
   const intent = new IntentLedger();
-  const budget = new TurnBudget(options.turnBudget);
+  const reviewLimit = goalReviewLimit(options.turnBudget);
   const timeline = new Timeline({ path: join(base, "AGENTS.md"), text: "" });
   const approvalDetails = new Map<string, JsonObject>();
   let activeHarness: Harness | undefined;
@@ -104,27 +104,12 @@ export async function createRuntime(
   };
   const { models, permissions, registrations, batch, wrap } = createHooks(
     createModelGateway(
-      limitCompletions(
-        providers,
-        options.maxConcurrentCompletions,
-        (signal: AbortSignal | undefined): (() => void) => budget.captureModelAttempt(signal),
-      ),
+      limitCompletions(providers, options.maxConcurrentCompletions),
       options.hooks ?? {},
     ),
     {
       ...(options.permissions && { policy: options.permissions }),
-      handlers: {
-        ...options.hooks,
-        prePrompt,
-        beforeToolAttempt: async (
-          call: ToolHookCall,
-          api: HookApi,
-          context: Context,
-        ): Promise<void> => {
-          budget.admit("toolAttempts");
-          await options.hooks?.beforeToolAttempt?.(call, api, context);
-        },
-      },
+      handlers: { ...options.hooks, prePrompt },
       timeline: timeline.hooks,
       base,
       isDiscoveryTool,
@@ -166,8 +151,7 @@ export async function createRuntime(
         context,
         snapshot,
       );
-    } catch (error: unknown) {
-      if (error instanceof TurnBudgetExceeded) throw error;
+    } catch {
       context.abortSignal?.throwIfAborted();
       if (!permissions.usesDecisionModel) return { kind: "ask" };
       const failure = decision.fail(
@@ -238,14 +222,13 @@ export async function createRuntime(
     questions,
     timeline,
     intent,
-    budget,
+    goalReviewLimit: reviewLimit,
     skills: skills.descriptions,
     resetSession(): void {
       agents = undefined;
       activeHarness = undefined;
       delete timeline.root;
       decision.reset();
-      budget.end();
       intent.reset();
       permissions.resetSession();
     },
@@ -269,7 +252,7 @@ export async function createRuntime(
             await harness.abortTask(record.id, ctx);
         }
         const root = await harness.root(ctx);
-        agents = new Agents(harness, root, timeline, budget);
+        agents = new Agents(harness, root, timeline);
         timeline.root = root;
         return { harness, root, agents };
       } catch (error) {

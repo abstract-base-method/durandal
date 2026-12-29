@@ -47,15 +47,9 @@
 ##   "by-tool"          Use the rules in [tools] (default mode).
 # permissions = "by-tool"
 
-## Shared limits for each turn, including child agents and goal reviews.
-## Values are positive integers. durationMs is measured in milliseconds.
+## Maximum number of reviews per /goal request (positive integer).
 # [turnBudget]
-# modelAttempts = 128
-# toolAttempts = 256
-# agentLaunches = 16
-# agentDepth = 4
 # goalReviews = 8
-# durationMs = 1800000
 
 ## To override the defaults below, uncomment [tools] and the rules you want to change.
 ## Setting permissions = "by-tool" explicitly makes unlisted tools default to "ask".

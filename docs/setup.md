@@ -116,21 +116,16 @@ The user configuration, explicit `DURANDAL_CONFIG` and command-line options can 
 
 Durandal automatically loads the launch directory's [AGENTS.md](https://agents.md/) as developer guidance. Each successful `read_file` or `read_content` call inside the project discovers applicable `AGENTS.md` files along the path from the project root to the file's directory. Durandal adds the guidance to the chat progressively, with closer applicable files taking precedence. User requests take precedence over project guidance. Each newly applied or revised file appears in the timeline as `durandal informed by <file path>`. Historical instruction paths are revalidated on launch before their guidance is used. Discovery also runs when file tools are disabled. Current project guidance is bounded to 128 instruction files and 1 MiB of text.
 
-### Turn limits
+### Goal review limit
 
-Every turn shares one work budget across the root and child agents. To adjust the defaults, set any of the following positive integer values in trusted configuration.
+Each `/goal` request allows up to eight reviews by default. To change the limit, set a positive integer in trusted configuration.
 
 ```toml
 [turnBudget]
-modelAttempts = 128
-toolAttempts = 256
-agentLaunches = 16
-agentDepth = 4
 goalReviews = 8
-durationMs = 1800000
 ```
 
-When a limit is reached, Durandal stops the turn. You can continue in a new turn with fresh limits.
+If another review is needed after the last allowed review, Durandal stops the goal. The count resets for each new goal. Ordinary chat turns are not affected.
 
 ### Web access
 

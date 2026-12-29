@@ -37,12 +37,7 @@ const customTheme = obj({
 });
 const budgetLimit = opt(int({ minimum: 1, maximum: 2_147_483_647 }));
 const turnBudget = obj({
-  modelAttempts: budgetLimit,
-  toolAttempts: budgetLimit,
-  agentLaunches: budgetLimit,
-  agentDepth: budgetLimit,
   goalReviews: budgetLimit,
-  durationMs: budgetLimit,
 } satisfies Record<keyof TurnBudgetLimits, typeof budgetLimit>);
 
 const schema = obj({
