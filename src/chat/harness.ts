@@ -6,6 +6,7 @@ import {
   discoverTools,
   type InstructionFile,
   isDiscoveryTool,
+  SessionTimers,
   type Transit,
   WebPolicy,
   withDiscovery,
@@ -162,6 +163,7 @@ export async function createRuntime(
       throw failure;
     }
   };
+  const timers = new SessionTimers();
   const questions: Questions = { prompt: undefined };
   let agents: Agents | undefined;
   const transit: Transit = async (...args) => {
@@ -174,7 +176,14 @@ export async function createRuntime(
   if (options.tools) tools = options.tools;
   else {
     const catalogs = [
-      createTools({ questions, transit, diff: writeDiff, web, onRead: projectInstructions.onRead }),
+      createTools({
+        timers,
+        questions,
+        transit,
+        diff: writeDiff,
+        web,
+        onRead: projectInstructions.onRead,
+      }),
     ];
     if (options.discoverTools)
       catalogs.push(
@@ -230,6 +239,7 @@ export async function createRuntime(
       delete timeline.root;
       decision.reset();
       intent.reset();
+      timers.clear();
       permissions.resetSession();
     },
     async open(storage: Storage): Promise<ActiveSession> {
