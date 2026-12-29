@@ -16,11 +16,14 @@ export type PermissionDecision =
       kind: "allow";
       arguments: JsonObject;
       trackLaunch?: () => () => void;
+      verify?: () => Promise<boolean>;
       pathsChanged(): Promise<boolean>;
       isCurrent(): boolean;
       basis: "policy" | "session" | "once" | "intelligent";
     };
-export type ReviewDecision = { kind: "ask" } | { kind: "allow"; isCurrent(): boolean };
+export type ReviewDecision =
+  | { kind: "ask"; reason?: string }
+  | { kind: "allow"; isCurrent(): boolean; verify?: () => Promise<boolean> };
 
 export class Permissions implements Approvals {
   private readonly base: string;
@@ -32,8 +35,15 @@ export class Permissions implements Approvals {
   containers?: Containers;
   prompt: Approvals["prompt"];
   onApproval?: (call: ToolHookCall, waiting: boolean) => void;
-  review?: (call: ToolHookCall, api: HookApi, ctx: Context) => Promise<ReviewDecision>;
+  review?: (
+    call: ToolHookCall,
+    api: HookApi,
+    ctx: Context,
+    details: JsonObject,
+    supplied: JsonObject,
+  ) => Promise<ReviewDecision>;
   changed?: () => void;
+  checked?: (call: ToolHookCall, decision: PermissionDecision) => void;
   private readonly instructionRead: ((canonicalPath: string) => boolean) | undefined;
 
   constructor(
@@ -52,10 +62,7 @@ export class Permissions implements Approvals {
   }
 
   get usesDecisionModel(): boolean {
-    return (
-      this.policy.mode === "intelligent" ||
-      (this.policy.mode === "by-tool" && [...this.policy.rules.values()].includes("intelligent"))
-    );
+    return this.policy.mode === "intelligent";
   }
 
   get modes(): readonly Policy["mode"][] {
@@ -73,7 +80,10 @@ export class Permissions implements Approvals {
   setMode(mode: string): void {
     const selected = this.modes.find((value: Policy["mode"]): boolean => value === mode);
     if (!selected) throw new Error("Choose a mode from /permissions.");
-    const next = selected === "by-tool" ? this.initial : { mode: selected };
+    const overrides =
+      this.initial.overrides ?? (this.initial.mode === "by-tool" ? this.initial.rules : undefined);
+    const next =
+      selected === "by-tool" ? this.initial : { mode: selected, ...(overrides && { overrides }) };
     if (next !== this.policy) this.policyRevision += 1;
     this.policy = next;
     this.changed?.();
@@ -167,6 +177,7 @@ export class Permissions implements Approvals {
         target.kind !== "none" &&
         typeof path === "string" &&
         resolve(this.base, path) === target.path &&
+        !this.usesDecisionModel &&
         this.instructionRead?.(target.path)
       )
         return allowed("policy");
@@ -181,12 +192,20 @@ export class Permissions implements Approvals {
     try {
       const policy = this.policy;
       const revision = this.policyRevision;
-      if (policyRule(policy, name) === "intelligent" && this.review) {
+      let reason: string | undefined;
+      if (policy.mode === "intelligent" && this.review) {
         const review = await this.review(
           { ...call, arguments: structuredClone(effectiveArguments()) },
           api,
           ctx,
+          {
+            ...displayArguments,
+            ...access.pinned,
+            ...(access.owned !== undefined && { externalContainer: !access.owned }),
+          },
+          args,
         );
+        reason = review.kind === "ask" ? review.reason : "Review became stale";
         ctx.abortSignal?.throwIfAborted();
         if (await pathsChanged()) return blocked;
         ctx.abortSignal?.throwIfAborted();
@@ -203,17 +222,24 @@ export class Permissions implements Approvals {
           this.policy === policy &&
           this.policyRevision === revision
         )
-          return allowed("intelligent", policy, revision, review.isCurrent);
+          return {
+            ...allowed("intelligent", policy, revision, review.isCurrent),
+            ...(review.verify && { verify: review.verify }),
+          };
       }
       const choice = await this.waitForApproval(
         call,
         async (): Promise<Approval | undefined> =>
           this.prompt?.(
-            { ...call, arguments: promptedArguments() },
+            {
+              ...call,
+              arguments: promptedArguments(),
+            },
             ctx.abortSignal,
             api.conversationId,
             target.kind === "local" && target.pathGrants ? this.base : undefined,
             scope,
+            reason,
           ),
       );
       ctx.abortSignal?.throwIfAborted();

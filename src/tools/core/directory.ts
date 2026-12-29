@@ -41,15 +41,21 @@ function entryType(stat: Stats): DirectoryEntry["type"] {
   return "other";
 }
 
+export function traversalDepth(
+  recursive: boolean | undefined,
+  maxDepth: number | undefined,
+): number {
+  if (maxDepth !== undefined && maxDepth > MAX_DEPTH)
+    throw new Error(`Directory depth cannot exceed ${MAX_DEPTH}.`);
+  return (recursive ?? maxDepth !== undefined) ? (maxDepth ?? MAX_DEPTH) : 1;
+}
 class LocalDirectory implements Directory {
   readonly root: string;
   readonly depth: number;
 
   constructor({ path, maxDepth, recursive = maxDepth !== undefined }: Traversal) {
-    if (maxDepth !== undefined && maxDepth > MAX_DEPTH)
-      throw new Error(`Directory depth cannot exceed ${MAX_DEPTH}.`);
     this.root = path;
-    this.depth = recursive ? Math.min(maxDepth ?? MAX_DEPTH, MAX_DEPTH) : 1;
+    this.depth = traversalDepth(recursive, maxDepth);
   }
 
   async *entries(signal?: AbortSignal, kind: "all" | "files" = "all"): AsyncGenerator<string> {

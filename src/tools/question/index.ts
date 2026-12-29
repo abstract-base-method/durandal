@@ -41,6 +41,7 @@ export const questionTool: ToolModule<typeof schema, Questions> = {
         throw new Error(`Invalid answer for question ${index + 1} (${item.type}).`);
       results.push({ question: item.question, type: item.type, ...answer });
     }
+    await channel.answered?.(questions, answers, conversationId);
     return JSON.stringify({ answers: results });
   },
 };

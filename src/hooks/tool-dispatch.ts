@@ -50,7 +50,8 @@ export class ToolDispatch {
   }
 
   async validate(name: string, decision: ApprovedDecision, ctx: Context): Promise<void> {
-    if (await decision.pathsChanged()) throw new Error(`Permission denied for ${name}.`);
+    if ((await decision.pathsChanged()) || (decision.verify && !(await decision.verify())))
+      throw new Error(`Permission denied for ${name}.`);
     ctx.abortSignal?.throwIfAborted();
     if (
       !this.permissions.enabled(name) ||

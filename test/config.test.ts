@@ -5,6 +5,9 @@ import { join } from "node:path";
 import { type TestContext, test } from "node:test";
 import { defaultPolicy, permissionModes, toolRules } from "@durandal/hooks";
 import { toolNames } from "@durandal/tools";
+import { builtinRules } from "../src/chat/permission-eligibility.ts";
+import { visibilityDefaults } from "../src/chat/review-config.ts";
+import { redactionDefaults } from "../src/chat/review-redaction.ts";
 import { SessionStore } from "../src/chat/session-store.ts";
 import { defaultTurnBudget } from "../src/chat/turn-budget.ts";
 import { loadConfig } from "../src/cli/config.ts";
@@ -147,7 +150,7 @@ write_file = "deny"`);
   assert.equal(cli.permissions.mode, "by-tool");
   assert.equal(cli.permissions.rules.get("read_file"), "deny");
   assert.equal(cli.permissions.rules.get("question"), "allow");
-  assert.deepEqual(options(env, ["--permissions", "ask"]).permissions, { mode: "ask" });
+  assert.equal(options(env, ["--permissions", "ask"]).permissions.mode, "ask");
   assert.throws(
     (): Options => options(env, ["--tool", "question=ask", "--tool", "question=deny"]),
     /Duplicate/,
@@ -291,19 +294,29 @@ test("config errors identify the source and --help remains accessible", (t: Test
 const examplePath = join(import.meta.dirname, "../durandal.example.toml");
 
 test("the example leaves defaults intact and documents every setting", (t: TestContext): void => {
-  const { home, cwd, options, local } = fixture(t);
+  const { home, cwd, options, user } = fixture(t);
   const defaults = options();
   assert.deepEqual(options({ DURANDAL_CONFIG: examplePath }), defaults);
 
   // Single hashes mark settings and table headers. Double hashes mark prose.
   const example = readFileSync(examplePath, "utf8");
   assert.doesNotMatch(example, /^\s*[^#\s]/m);
-  local(example.replace(/^# /gm, ""));
+  user(example.replace(/^# /gm, ""));
   const { permissions } = defaults;
   assert.equal(permissions.mode, "by-tool");
   assert.deepEqual(new Set(permissions.rules.keys()), toolNames);
-  assert.deepEqual(loadConfig({ HOME: home }, cwd, true), {
+  assert.deepEqual(structuredClone(loadConfig({ HOME: home }, cwd, true)), {
     model: "openai/gpt-4.1-mini",
+    intelligent: {
+      default: "review",
+      threshold: 0.95,
+      timeoutMs: 30000,
+      contextBytes: 131072,
+      builtinRules: true,
+      rules: builtinRules,
+      disclosure: visibilityDefaults,
+      redaction: { builtinRules: true, rules: redactionDefaults },
+    },
     decisionModel: "openai/gpt-6-luna",
     session: "notes",
     theme: "marathon",
@@ -432,19 +445,19 @@ test("allow-from-base parses in configuration, CLI and per-tool rules", (t: Test
   });
 });
 
-test("allow-all and intelligent are available per tool in config and on the CLI", (t: TestContext): void => {
+test("intelligent is global only and accepts overrides", (t: TestContext): void => {
   const { options, local } = fixture(t);
-  local('[tools]\ncopy_to_container = "allow-all"\nextract_container_files = "intelligent"');
-  const { permissions } = options({}, ["--trust-project"]);
-  assert.equal(permissions.mode, "by-tool");
-  assert.equal(permissions.rules.get("copy_to_container"), "allow-all");
-  assert.equal(permissions.rules.get("extract_container_files"), "intelligent");
-  const cli = options({}, ["--tool", "write_file=intelligent", "--tool", "read_file=allow-all"]);
-  assert.equal(cli.permissions.mode, "by-tool");
-  assert.equal(cli.permissions.rules.get("write_file"), "intelligent");
-  assert.equal(cli.permissions.rules.get("read_file"), "allow-all");
+  local('[tools]\nread_file="intelligent"');
+  assert.throws((): Options => options({}, ["--trust-project"]));
+  assert.throws((): Options => options({}, ["--tool", "read_file=intelligent"]));
+  const { permissions } = options({}, [
+    "--permissions",
+    "intelligent",
+    "--tool",
+    "read_file=allow-all",
+  ]);
+  assert.equal(permissions.overrides?.get("read_file"), "allow-all");
 });
-
 test("intelligent is a launch mode in configuration and CLI", (t: TestContext): void => {
   const { options, local } = fixture(t);
   assert.deepEqual(options({}, ["--permissions", "intelligent"]).permissions, {
@@ -463,4 +476,23 @@ test("CLI decision model overrides configuration without changing the chat model
   assert.equal(cli.decisionModel, "gpt-6-luna");
   assert.equal(cli.defaultModel, undefined);
   assert.throws((): Options => options({}, ["--decision-model", " "]), /decision-model/);
+});
+
+test("review rules merge across layers and projects cannot alter disclosure", (t: TestContext): void => {
+  const { options, user, local } = fixture(t);
+  user('[intelligent.rules.guard]\npaths=["a","b"]\naction="ask"\npriority=1');
+  local('[intelligent.rules.guard]\npaths=["c"]');
+  const configured = options(
+    { DURANDAL_CONFIG: '{"intelligent":{"rules":{"guard":{"priority":3}}}}' },
+    ["--trust-project"],
+  );
+  assert.deepEqual(configured.intelligent?.rules?.["guard"], {
+    paths: ["c"],
+    priority: 3,
+    action: "ask",
+  });
+  for (const setting of ["disclosure", "redaction"]) {
+    local("[intelligent." + setting + "]");
+    assert.throws((): Options => options({}, ["--trust-project"]), /Project configuration cannot/);
+  }
 });

@@ -73,9 +73,21 @@ export function registerHooks(
       await timeline?.beforeTool(call, api, ctx);
       return undefined;
     }
-    const decision = await permissions.check(call, api, ctx, approvalDetails?.(call.name));
+    let decision = await permissions.check(call, api, ctx, approvalDetails?.(call.name));
+    permissions.checked?.(call, decision);
     if (decision.kind === "deny") return { block: decision.block };
     await rounds.wait(call, api, ctx);
+    // An earlier call can change the target or the user's instructions while
+    // this call waits behind the batch barrier. Reassess before dispatch.
+    if (
+      decision.basis === "intelligent" &&
+      (!decision.isCurrent() || (decision.verify && !(await decision.verify())))
+    ) {
+      if (await decision.pathsChanged()) return { block: `Permission denied for ${call.name}.` };
+      decision = await permissions.check(call, api, ctx, approvalDetails?.(call.name));
+      permissions.checked?.(call, decision);
+      if (decision.kind === "deny") return { block: decision.block };
+    }
     await dispatch.validate(call.name, decision, ctx);
     dispatch.approve({ ...call, arguments: decision.arguments }, api, decision);
     return { arguments: decision.arguments };

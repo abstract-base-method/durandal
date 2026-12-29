@@ -17,9 +17,11 @@ export function parsePolicy(
 ): Policy {
   if (mode !== undefined && !modeValidator.check(mode))
     throw new Error(`Use --permissions with one of ${permissionModes.join(", ")}.`);
-  if (mode !== undefined && mode !== "by-tool") {
-    if (entries.length) throw new Error("--tool requires --permissions by-tool.");
-    return { mode };
+  if (mode !== undefined && mode !== "by-tool" && mode !== "intelligent") {
+    if (entries.length) throw new Error("--tool requires --permissions by-tool or intelligent.");
+    return Object.keys(defaults).length
+      ? { mode, overrides: new Map(Object.entries(defaults)) }
+      : { mode };
   }
   const rules = new Map<string, Rule>();
   for (const entry of entries) {
@@ -31,5 +33,6 @@ export function parsePolicy(
   }
   // Explicit by-tool policies keep asking for every unlisted tool.
   const overrides = new Map([...Object.entries(defaults), ...rules]);
+  if (mode === "intelligent") return overrides.size ? { mode, overrides } : { mode };
   return mode === undefined ? defaultPolicy(overrides) : { mode: "by-tool", rules: overrides };
 }

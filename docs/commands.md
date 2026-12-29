@@ -44,7 +44,7 @@ Durandal automatically scans `.agents/skills/<name>/SKILL.md` in the project and
 
 Skill discovery examines at most 4,096 directory entries and 256 skill candidates per scope, with a 30-second deadline.
 
-The model receives each discovered skill's name, description, and absolute path. When file tools are enabled, the agent can read a cataloged `SKILL.md` on demand without an approval prompt, including personal skills outside the project. It resolves relative references such as `references/checklist.md` from the skill directory. Referenced resources and other tool operations follow [normal permissions](hooks.md#configure-tool-access). The experimental `allowed-tools` field grants no permissions, and Durandal never runs bundled scripts automatically.
+The model receives each discovered skill's name, description, and absolute path. When file tools are enabled, the agent can read a cataloged `SKILL.md` on demand without an approval prompt outside intelligent mode, including personal skills outside the project. It resolves relative references such as `references/checklist.md` from the skill directory. Referenced resources and other tool operations follow [normal permissions](hooks.md#configure-tool-access). The experimental `allowed-tools` field grants no permissions, and Durandal never runs bundled scripts automatically.
 
 ### While Durandal is working
 
@@ -101,17 +101,17 @@ durandal --session retry-fix --permissions ask
 
 Flags override [configuration files and environment settings](setup.md#configure-durandal).
 
-| Option                                  | Action                                                                                                    |
-| --------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `-h`, `--help`                          | Print usage and settings.                                                                                 |
-| `--list`                                | List available models.                                                                                    |
-| `-m`, `--model <provider/id>`           | Start with a model from `durandal --list`.                                                                |
-| `-s`, `--session <name>`                | Start or resume a named session.                                                                          |
-| `--permissions <mode>`                  | Set the launch permission mode (default: `by-tool`).                                                      |
-| `--trust-project`                       | Load project configuration, including permission rules and custom palettes.                               |
-| `--tool <name>=<rule>`                  | Set a [tool rule](hooks.md#configure-tool-access) in `by-tool` mode. Repeat for other tools.              |
-| `--decision-model <provider/id>`        | Skip the picker and set the review model for [intelligent permissions](hooks.md#intelligent-permissions). |
-| `--max-concurrent-completions <count>`  | Limit simultaneous model calls. Use a positive integer (default: `10`).                                   |
-| `--theme <name>`                        | Select a built-in or custom theme. The default is `marathon`.                                             |
-| `--launch-logo`, `--no-launch-logo`     | Show or skip the launch animation.                                                                        |
-| `--notifications`, `--no-notifications` | Enable or disable terminal notifications (default: on).                                                   |
+| Option                                  | Action                                                                                                        |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `-h`, `--help`                          | Print usage and settings.                                                                                     |
+| `--list`                                | List available models.                                                                                        |
+| `-m`, `--model <provider/id>`           | Start with a model from `durandal --list`.                                                                    |
+| `-s`, `--session <name>`                | Start or resume a named session.                                                                              |
+| `--permissions <mode>`                  | Set the launch permission mode (default: `by-tool`).                                                          |
+| `--trust-project`                       | Load project configuration, including permission rules and custom palettes.                                   |
+| `--tool <name>=<rule>`                  | Set a [tool rule](hooks.md#configure-tool-access) in `by-tool` or `intelligent` mode. Repeat for other tools. |
+| `--decision-model <provider/id>`        | Skip the picker and set the review model for [intelligent permissions](hooks.md#intelligent-permissions).     |
+| `--max-concurrent-completions <count>`  | Limit simultaneous model calls. Use a positive integer (default: `10`).                                       |
+| `--theme <name>`                        | Select a built-in or custom theme. The default is `marathon`.                                                 |
+| `--launch-logo`, `--no-launch-logo`     | Show or skip the launch animation.                                                                            |
+| `--notifications`, `--no-notifications` | Enable or disable terminal notifications (default: on).                                                       |

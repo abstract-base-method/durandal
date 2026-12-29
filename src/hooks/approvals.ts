@@ -16,6 +16,7 @@ export interface Approvals {
         agent?: ConversationId,
         base?: string,
         scope?: SessionScope,
+        reason?: string,
       ) => Promise<Approval>)
     | undefined;
 }

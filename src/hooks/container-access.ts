@@ -7,11 +7,12 @@ export interface Containers {
   grantOnLaunch(task: TaskId, grant: (image: string) => void): () => void;
 }
 
-type Access =
+type Access = { owned?: boolean } & (
   | { scope?: never; automatic?: boolean; pinned?: JsonObject }
   | { scope: "once"; pinned: JsonObject; automatic?: never }
   | { scope: "container"; id: string; pinned: JsonObject; automatic?: never }
-  | { scope: "image"; id: string | undefined; pinned?: JsonObject; automatic?: never };
+  | { scope: "image"; id: string | undefined; pinned?: JsonObject; automatic?: never }
+);
 
 export async function containerAccess(
   containers: Containers | undefined,
@@ -33,8 +34,9 @@ export async function containerAccess(
   ) {
     const { id, owned } = await containers.container(container, signal);
     const pinned = { container: id };
-    if (name !== "exec_container") return { automatic: name === "stop_container" && owned, pinned };
-    return owned ? { scope: "container", id, pinned } : { scope: "once", pinned };
+    if (name !== "exec_container")
+      return { owned, automatic: name === "stop_container" && owned, pinned };
+    return owned ? { owned, scope: "container", id, pinned } : { owned, scope: "once", pinned };
   }
   return {};
 }

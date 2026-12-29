@@ -17,7 +17,7 @@ const effort: Readonly<Record<string, string>> = {
 
 const permissions: Readonly<Record<string, string>> = {
   ask: "Ask before using tools",
-  intelligent: "Approve low-risk calls. Requires a decision model",
+  intelligent: "Review calls in context and ask when uncertain",
   "allow-from-base": "Allow local paths and ask otherwise",
   "deny-all": "Block every tool call",
   "allow-all": "Allow all tools, including writes anywhere",

@@ -45,12 +45,13 @@ import { writeContent } from "./write-content/index.ts";
 import { writeFile } from "./write-file/index.ts";
 
 export { SessionTimers } from "./clock/timers.ts";
+export { traversalDepth } from "./core/directory.ts";
 export { agentInstructions, filePaths, type InstructionFile } from "./core/index.ts";
 export type { AgentRequest, Transit } from "./subagent/index.ts";
 export { validateWebConfig, type WebConfig, webSchema } from "./web/config.ts";
 export { WebPolicy } from "./web/domains.ts";
 export { cleanSearch } from "./web/search/container.ts";
-export type { ManagedSearchLaunch };
+export type { ManagedSearchLaunch, RunBatch };
 
 export interface ToolCatalog {
   readonly containers?: ContainerRuntime["instances"];
@@ -121,6 +122,7 @@ export function createTools({
 }
 
 interface OptionalTool<Service> {
+  parameters: Schema;
   name: string;
   register(service: Service): ToolRegistration;
 }
@@ -130,6 +132,7 @@ function optionalTool<Params extends Schema, Service>(
 ): OptionalTool<Service> {
   return {
     name: tool.name,
+    parameters: tool.parameters,
     register: (service: Service): ToolRegistration => registerTool(tool, service),
   };
 }
@@ -148,11 +151,11 @@ export function isContainerTool(name: string): boolean {
 }
 
 // Configuration must recognize every tool, including those unavailable on this host.
-export const toolNames: ReadonlySet<string> = new Set(
-  [...createTools().registrations, ...containerTools, webSearch].map(
-    ({ name }: { name: string }): string => name,
-  ),
-);
+const schemas = new Map<string, object>();
+for (const tool of [...createTools().registrations, ...containerTools, webSearch])
+  schemas.set(tool.name, tool.parameters);
+export const toolSchemas: ReadonlyMap<string, object> = schemas;
+export const toolNames: ReadonlySet<string> = new Set(toolSchemas.keys());
 
 interface DiscoveryOptions extends WebToolOptions {
   enabled(name: string): boolean;

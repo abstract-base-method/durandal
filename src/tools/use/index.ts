@@ -40,6 +40,8 @@ export function use(batch: RunBatch): ToolRegistration {
           ({ name, args = {} }: Static<typeof call>): (() => Promise<Result>) =>
             async (): Promise<Result> => ({ name, result: await invoke(name, args, api, ctx) }),
         ),
+        undefined,
+        { calls, local: false },
       );
       const [only] = results;
       if (results.length === 1 && only)

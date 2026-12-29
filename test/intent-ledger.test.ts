@@ -29,7 +29,14 @@ test("intelligent review retains genuine intent across compaction and reopen, un
       faux,
       async (context: ClassifierContext): Promise<ClassifierResult["answers"]> => {
         reviews.push(context);
-        return { security: safe, stability: safe, intent: safe };
+        return {
+          authorization: safe,
+          relevance: safe,
+          proportionality: safe,
+          containment: safe,
+          recoverability: safe,
+          constraints: safe,
+        };
       },
     ),
   );

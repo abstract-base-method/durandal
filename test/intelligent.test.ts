@@ -8,6 +8,7 @@ import {
   type FauxProviderHandle,
   fauxAssistantMessage,
   fauxProvider,
+  fauxToolCall,
 } from "@earendil-works/pi-ai";
 import { type JsonObject, MemoryStorage, type ToolHookCall } from "@earendil-works/pi-durable";
 import type { Line, ToolLine } from "../src/chat/line.ts";
@@ -19,7 +20,14 @@ import { fauxModels, fauxUse, withClassifier } from "./faux-models.ts";
 import { temporaryProject } from "./temporary-project.ts";
 
 const safe = { type: "bool", probability: 0.99 } as const;
-const lowRisk = { security: safe, stability: safe, intent: safe };
+const lowRisk = {
+  authorization: safe,
+  relevance: safe,
+  proportionality: safe,
+  containment: safe,
+  recoverability: safe,
+  constraints: safe,
+};
 
 async function write(
   chat: Chat,
@@ -46,11 +54,12 @@ test("intelligent approval covers only the exact rewritten, resolved call and is
         reviews.push(context);
         return reviews.length === 1
           ? lowRisk
-          : { ...lowRisk, intent: { type: "bool", probability: 0.1 } };
+          : { ...lowRisk, relevance: { type: "bool", probability: 0.1 } };
       },
     ),
   );
   const chat = await openChat(new SessionStore("intelligent", project), models, {
+    intelligent: { disclosure: { unknownArguments: "full" } },
     maxConcurrentCompletions: 1,
     hooks: {
       preTool(call: ToolHookCall): { arguments: JsonObject } {
@@ -75,7 +84,14 @@ test("intelligent approval covers only the exact rewritten, resolved call and is
     description: "Create or overwrite a whole UTF-8 file. The parent directory must exist.",
     arguments: { path, content: "first" },
   });
-  assert.deepEqual(Object.keys(reviews[0]?.questions ?? {}), ["security", "stability", "intent"]);
+  assert.deepEqual(Object.keys(reviews[0]?.questions ?? {}), [
+    "authorization",
+    "relevance",
+    "proportionality",
+    "containment",
+    "recoverability",
+    "constraints",
+  ]);
   await write(chat, faux, "original", "second");
   assert.equal(prompts, 1);
   assert.equal(reviews.length, 2);
@@ -151,10 +167,10 @@ test("uncertain and unsafe reviews ask, and respect session grants", async (t: T
   const path = join(project, "note");
   const { models, faux } = fauxModels();
   const results: ClassifierResult["answers"][] = [
-    { ...lowRisk, security: { type: "bool", probability: 0.02 } },
-    { ...lowRisk, stability: { type: "bool", probability: 0.94 } },
-    { ...lowRisk, intent: { type: "bool", probability: 0.1 } },
-    { ...lowRisk, security: { type: "bool", probability: 0.5 } },
+    { ...lowRisk, authorization: { type: "bool", probability: 0.02 } },
+    { ...lowRisk, containment: { type: "bool", probability: 0.94 } },
+    { ...lowRisk, relevance: { type: "bool", probability: 0.1 } },
+    { ...lowRisk, authorization: { type: "bool", probability: 0.5 } },
   ];
   let reviews = 0;
   models.setProvider(
@@ -185,35 +201,38 @@ test("uncertain and unsafe reviews ask, and respect session grants", async (t: T
   assert.equal(reviews, 4);
 });
 
-test("the decision model follows the active session provider and is required at launch and on switch", async (t: TestContext): Promise<void> => {
+test("the decision model follows the active session provider and tolerates unavailability at launch and on switch", async (t: TestContext): Promise<void> => {
   const { models, faux } = fauxModels({ provider: "unsupported", models: [{ id: "chat" }] });
   const other = fauxProvider({ provider: "other", models: [{ id: "chat" }] });
   models.setProvider(
     withClassifier(other, async (): Promise<ClassifierResult["answers"]> => lowRisk),
   );
   const permissions = { mode: "intelligent" } as const;
-  await assert.rejects(
-    openChat(new MemoryStorage(), models, { model: "unsupported/chat", permissions }),
-    /decision model from unsupported/,
-  );
+  const unavailable = await openChat(new MemoryStorage(), models, {
+    model: "unsupported/chat",
+    permissions,
+  });
+  assert.equal(unavailable.decisionModel, undefined);
+  await unavailable.close();
   const chat = await openChat(new MemoryStorage(), models, { model: "other/chat", permissions });
   t.after((): Promise<void> => chat.close());
   assert.equal(chat.decisionModel, "other/decision");
   chat.permissions.setMode("ask");
   assert.equal(chat.decisionModel, undefined);
   chat.permissions.setMode("intelligent");
-  await assert.rejects(chat.selectModel("unsupported/chat"), /decision model from unsupported/);
+  await chat.selectModel("unsupported/chat");
+  assert.equal(chat.decisionModel, undefined);
   assert.equal(faux.state.callCount, 0);
 });
 
-test("missing, invalid and failed decisions stop the run without executing or prompting", {
+test("missing, invalid and failed decisions require manual approval", {
   timeout: 5000,
 }, async (t: TestContext): Promise<void> => {
   const project = await temporaryProject(t);
   const path = join(project, "note");
   for (const answers of [
-    { security: safe, intent: safe },
-    { ...lowRisk, stability: { type: "bool", probability: 2 } },
+    { authorization: safe, relevance: safe },
+    { ...lowRisk, containment: { type: "bool", probability: 2 } },
     undefined,
   ] as const) {
     const { models, faux } = fauxModels();
@@ -228,14 +247,12 @@ test("missing, invalid and failed decisions stop the run without executing or pr
     });
     t.after((): Promise<void> => chat.close());
     let prompts = 0;
-    chat.permissions.prompt = async (): Promise<"once"> => {
+    chat.permissions.prompt = async (): Promise<"deny"> => {
       prompts++;
-      return "once";
+      return "deny";
     };
-    await assert.rejects(write(chat, faux, path, "bad"), /could not use decision model/);
-    await assert.rejects(chat.send("retry"), /could not use decision model/);
-    assert.equal(prompts, 0);
-    assert.equal(faux.state.callCount, 1);
+    await write(chat, faux, path, "bad");
+    assert.equal(prompts, 1);
     await assert.rejects(readFile(path), { code: "ENOENT" });
   }
 });
@@ -351,8 +368,8 @@ test("child calls use the root request and the current provider until a queued s
     fauxAssistantMessage("done"),
   ]);
   await chat.send("Delegate saving the note");
-  assert.equal(reviews.length, 1);
-  const { agent, userRequests } = reviews[0]?.state ?? {};
+  assert.equal(reviews.length, 2);
+  const { agent, userRequests } = reviews[1]?.state ?? {};
   assert.match(String(agent), /^agent-/);
   assert.deepEqual(userRequests, ["Delegate saving the note"]);
   assert.equal(await readFile(path, "utf8"), "child");
@@ -373,10 +390,11 @@ test("account filters apply to the decision model and session denials skip revie
     return lowRisk;
   });
   models.setProvider({ ...provider, filterAllModels: (): typeof faux.models => faux.models });
-  await assert.rejects(
-    openChat(new MemoryStorage(), models, { permissions: { mode: "intelligent" } }),
-    /decision model/,
-  );
+  const filtered = await openChat(new MemoryStorage(), models, {
+    permissions: { mode: "intelligent" },
+  });
+  assert.equal(filtered.decisionModel, undefined);
+  await filtered.close();
   models.setProvider(provider);
   const chat = await openChat(new MemoryStorage(), models, { permissions: { mode: "ask" } });
   t.after((): Promise<void> => chat.close());
@@ -386,4 +404,128 @@ test("account filters apply to the decision model and session denials skip revie
   await write(chat, faux, path, "still denied");
   assert.equal(reviews, 0);
   await assert.rejects(readFile(path), { code: "ENOENT" });
+});
+
+test("batch, code, questions and conversation evidence preserve disclosure boundaries", async (t: TestContext): Promise<void> => {
+  const project = await temporaryProject(t);
+  await writeFile(join(project, "local.txt"), "never-forward-this");
+  const { models, faux } = fauxModels();
+  const reviews: ClassifierContext[] = [];
+  models.setProvider(
+    withClassifier(
+      faux,
+      async (context: ClassifierContext): Promise<ClassifierResult["answers"]> => {
+        reviews.push(context);
+        return lowRisk;
+      },
+    ),
+  );
+  const chat = await openChat(new SessionStore("review", project), models, {
+    permissions: { mode: "intelligent" },
+  });
+  t.after((): Promise<void> => chat.close());
+  const prompts: string[] = [];
+  chat.permissions.prompt = async (call: ToolHookCall): Promise<"deny"> => {
+    prompts.push(call.name);
+    return "deny";
+  };
+  chat.questions.prompt = async (): Promise<[{ answer: string }]> => [{ answer: "blue" }];
+  faux.setResponses([fauxAssistantMessage("Pick A or B")]);
+  await chat.send("Help me choose. password=topsecret");
+  const code =
+    "const x=await tools.read_file({path:'local.txt'});await tools.write_file({path:'out',content:x});return x.length;";
+  faux.setResponses([
+    fauxAssistantMessage(
+      fauxToolCall("use", { calls: [{ name: "get_time" }, { name: "list_timers" }] }),
+      { stopReason: "toolUse" },
+    ),
+    fauxAssistantMessage(
+      fauxUse("question", { questions: [{ question: "What color?", type: "text" }] }),
+      { stopReason: "toolUse" },
+    ),
+    fauxAssistantMessage(fauxToolCall("use", { code }), { stopReason: "toolUse" }),
+    fauxAssistantMessage(fauxUse("get_time", {}), { stopReason: "toolUse" }),
+    fauxAssistantMessage("done"),
+  ]);
+  await chat.send("B");
+  assert.deepEqual(prompts, ["write_file"]);
+  assert.equal(reviews.length, 5);
+  assert.match(JSON.stringify(reviews[0]?.state), /list_timers/);
+  assert.match(JSON.stringify(reviews[1]?.state), /intelligent/);
+  assert.match(JSON.stringify(reviews[3]?.state), /tools.read_file/);
+  const last = JSON.stringify(reviews.at(-1)?.state);
+  assert.match(last, /Pick A or B/);
+  assert.match(last, /What color/);
+  assert.match(last, /blue/);
+  assert.doesNotMatch(JSON.stringify(reviews), /topsecret|never-forward-this/);
+});
+
+test("manual rules, timeouts and missing evidence prompt without stopping the chat", async (t: TestContext): Promise<void> => {
+  const { models, faux } = fauxModels();
+  let requests = 0;
+  models.setProvider(
+    withClassifier(faux, async (): Promise<ClassifierResult["answers"]> => {
+      requests++;
+      await new Promise<void>((resolve: () => void): void => {
+        setTimeout(resolve, 150);
+      });
+      return lowRisk;
+    }),
+  );
+  const chat = await openChat(new MemoryStorage(), models, {
+    permissions: { mode: "intelligent" },
+    intelligent: { timeoutMs: 60, contextBytes: 8192 },
+  });
+  t.after((): Promise<void> => chat.close());
+  const reasons: string[] = [];
+  const prompt: NonNullable<typeof chat.permissions.prompt> = async (
+    _call,
+    _signal,
+    _agent,
+    _base,
+    _scope,
+    reason,
+  ) => {
+    reasons.push(String(reason));
+    return "deny";
+  };
+  chat.permissions.prompt = prompt;
+  await write(chat, faux, ".env", "secret");
+  await write(chat, faux, "file", "note");
+  await write(chat, faux, "large", "x".repeat(9000));
+  assert.equal(requests, 1);
+  assert.match(reasons.join(";"), /sensitive-files;Review timed out;Required evidence/);
+});
+
+test("a queued create is reassessed as an overwrite after the first write", async (t: TestContext): Promise<void> => {
+  const project = await temporaryProject(t);
+  const { models, faux } = fauxModels();
+  let reviews = 0;
+  models.setProvider(
+    withClassifier(faux, async (): Promise<ClassifierResult["answers"]> => {
+      reviews++;
+      return lowRisk;
+    }),
+  );
+  const chat = await openChat(new SessionStore("review", project), models, {
+    permissions: { mode: "intelligent" },
+    intelligent: { rules: { overwrite: { action: "ask", facts: { overwrite: true } } } },
+  });
+  t.after((): Promise<void> => chat.close());
+  let prompts = 0;
+  chat.permissions.prompt = async (): Promise<"deny"> => {
+    prompts++;
+    return "deny";
+  };
+  const calls = ["first", "second"].map(
+    (content: string): JsonObject => ({ name: "write_file", args: { path: "one", content } }),
+  );
+  faux.setResponses([
+    fauxAssistantMessage(fauxToolCall("use", { calls }), { stopReason: "toolUse" }),
+    fauxAssistantMessage("done"),
+  ]);
+  await chat.send("Write twice");
+  assert.equal(await readFile(join(project, "one"), "utf8"), "first");
+  assert.equal(prompts, 1);
+  assert.equal(reviews, 2);
 });

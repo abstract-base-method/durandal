@@ -146,14 +146,14 @@ Durandal checks for Docker, then Podman, at startup. If neither runtime is avail
 | `extract_container_files` | `container`, `source`, `path` | Copy a file or directory tree to a host path. The host destination parent must exist.                                  |
 | `stop_container`          | `container`                   | Stop a container by name or ID. Containers with `removeOnExit` are deleted when they stop.                             |
 
-Both `list_containers` flags default to `false`. The `all` flag selects the entire runtime. The `included_stopped` flag expands the selected scope to all statuses.
+In intelligent mode, listing containers is reviewable for either scope. The table describes the default by-tool policy. Both `list_containers` flags default to `false`. The `all` flag selects the entire runtime. The `included_stopped` flag expands the selected scope to all statuses.
 
-| `all` | `included_stopped` | Containers shown | Default permission |
-| --- | --- | --- | --- |
-| false | false | Running containers launched by this session | Allow |
-| false | true | All containers launched by this session | Allow |
-| true | false | Running containers across the runtime | Ask |
-| true | true | All containers across the runtime | Ask |
+| `all` | `included_stopped` | Containers shown                            | Default permission |
+| ----- | ------------------ | ------------------------------------------- | ------------------ |
+| false | false              | Running containers launched by this session | Allow              |
+| false | true               | All containers launched by this session     | Allow              |
+| true  | false              | Running containers across the runtime       | Ask                |
+| true  | true               | All containers across the runtime           | Ask                |
 
 A session grant for `all: true` covers both status choices. Stopping a container launched by this session needs no approval by default. See [permission scopes](hooks.md) for image and container grants.
 

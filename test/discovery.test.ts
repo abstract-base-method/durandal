@@ -48,7 +48,7 @@ test("list and search follow current permissions without exposing wrappers or as
   assert.equal(prompts, 1);
   assert.doesNotMatch(await request("list", {}), /read_file/);
   chat.permissions.setMode("allow-all");
-  assert.match(await request("list", {}), /write_file/);
+  assert.doesNotMatch(await request("list", {}), /write_file/);
   assert.doesNotMatch(await request("list", {}), /read_file/);
 });
 

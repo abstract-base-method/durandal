@@ -15,7 +15,7 @@ import { ToolDispatch } from "./tool-dispatch.ts";
 import { ToolRounds } from "./tool-round.ts";
 
 export { promptHookMessages } from "./handlers.ts";
-export type { ReviewDecision } from "./permissions.ts";
+export type { PermissionDecision, ReviewDecision } from "./permissions.ts";
 export { defaultPolicy, permissionModes, toolRules } from "./policy.ts";
 export type { ToolTimeline };
 

@@ -8,25 +8,25 @@ By default, Durandal allows `read_file`, `write_file`, `read_content`, `write_co
 
 To override individual defaults, add a `[tools]` table to your [configuration](setup.md#configure-durandal) or use `--tool`. The `web_search` authorization covers the managed [SearXNG service](tools.md#search), including startup. The `launch_container` rule governs separate container launch calls.
 
-Durandal reads `AGENTS.md` and discovers skills automatically. Built-in file and range reads of canonical project `AGENTS.md` paths or cataloged `SKILL.md` paths skip approval prompts whenever the corresponding read tool is enabled. Explicit tool denials still apply to model-requested tool calls.
+Durandal reads `AGENTS.md` and discovers skills automatically. Built-in file and range reads of canonical project `AGENTS.md` paths or cataloged `SKILL.md` paths skip approval prompts outside intelligent mode whenever the corresponding read tool is enabled. Explicit tool denials still apply to model-requested tool calls.
 
 ```toml
 [tools]
 launch_container = "deny"
 ```
 
-Only `by-tool` reads the `[tools]` table. Use the exact [tool names](tools.md) and one of `ask`, `allow-all` (or `allow`), `allow-from-base`, `intelligent`, or `deny`. Setting `permissions = "by-tool"` or `--permissions by-tool` explicitly makes unlisted tools default to `ask`. Blocking `launch_container` does not prevent `exec_container` from running commands in existing containers.
+`by-tool` and `intelligent` accept the `[tools]` table. Use the exact [tool names](tools.md) and one of `ask`, `allow-all` (or `allow`), `allow-from-base`, or `deny`. Setting `permissions = "by-tool"` or `--permissions by-tool` explicitly makes unlisted tools default to `ask`. Blocking `launch_container` does not prevent `exec_container` from running commands in existing containers.
 
 | Mode                | Behavior                                                                                                           |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------ |
 | `ask`               | Request approval unless a session grant covers the call.                                                           |
-| `intelligent`       | Let the session provider's decision model approve eligible low-risk calls. Ask for other calls.                    |
+| `intelligent`       | Review eligible operations against the user’s objective and constraints. Ask on uncertainty.                       |
 | `allow-from-base`   | Allow calls with a resolved `path` inside the launch directory. Ask for external paths and calls without a `path`. |
 | `allow-all`         | Allow all available tools unless you denied them for the session.                                                  |
 | `deny-all`          | Disable all tools.                                                                                                 |
 | `by-tool` (default) | Apply the rule for each tool independently.                                                                        |
 
-These rules apply to every tool, including container copies. For example, set `copy_to_container = "allow-all"` to allow uploads without prompting. Container downloads and uploads require approval under `intelligent`. Git ignore and file-type checks still apply to allowed transfers.
+These rules apply to every tool, including container copies. For example, set `copy_to_container = "allow-all"` to allow uploads without prompting. In intelligent mode the default rules ask about transfers involving external containers, sensitive files or external host paths. Git ignore and file-type checks still apply to allowed transfers.
 
 Use `/permissions` to change the current mode. You can switch back to `by-tool` only if the session started in that mode. Durandal refreshes the list of available tools when the mode changes.
 
@@ -42,19 +42,46 @@ For OpenAI and GitHub Copilot, choose a decision model with **↑** and **↓**,
 
 To skip the picker, set `decisionModel = "openai/gpt-6-luna"` in your configuration or pass `--decision-model openai/gpt-6-luna`. You can also use the model ID alone. The model must be available from the current chat provider. The command-line flag takes precedence.
 
-Session grants and denials apply first. Intelligent review is available for eligible built-in local filesystem operations and questions. External paths, hidden and known sensitive paths, recursive directory scans, content searches, container operations, web requests, delegation and custom tools require explicit approval under intelligent rules. For an eligible call, including a child agent's call, Durandal sends the decision model the active chat's genuine user requests, launch directory, requesting agent ID, tool description and resolved arguments. This adds a provider request and may incur charges.
+### Choosing what gets reviewed
 
-Each of the three checks must score at least 0.95 for the call to run automatically. ChatGPT models estimate their confidence in a separate request without tools. Native classifiers return probabilities.
+Intelligent mode applies to the whole session. Explicit denials take precedence across mode switches. Explicit allowances, local paths covered by `allow-from-base` and matching session grants bypass the reviewer. The normal built-in allowances of `by-tool` do not carry over. Every other operation enters eligibility, including tools set to `ask` and paths outside an `allow-from-base` grant. The internal `list`, `search` and `use` wrappers remain available unless `deny-all` is active. Each nested operation gets its own decision.
 
-- The security risk is low.
-- The risk to machine stability and data is low.
-- The call and its side effects align with the user's current intent.
+```toml
+permissions = "intelligent"
 
-The timeline marks that call **intelligently approved** using your theme's `green` color. The approval applies once and is tied to the current user intent and policy. A lower score on any check opens the usual approval dialog. A model can misjudge risk, so use `ask` when you need to review each action yourself.
+[tools]
+get_time = "allow"
+read_file = "allow-from-base"
+exec_container = "deny"
 
-The intent evidence includes genuine user inputs and goal steering since the last clear, including across compaction. If the evidence changed while the permission review was running or a prompt hook changed the review payload or verdict, Durandal discards that verdict. Manual approval applies whenever the current policy requires it. If the bounded history scan cannot establish the current intent, automatic review falls back to approval prompts.
+[intelligent.rules.deep-search]
+tools = ["list_directory", "search_directory"]
+facts = { depth = { gt = 5 } }
+action = "ask"
+```
 
-Durandal exits with an error if the provider has no available decision model, a decision request fails, or the response is invalid. This also applies when switching modes or providers. To resume with manual approval, run `durandal --session <name> --permissions ask`.
+Here even a local `.env` read bypasses review because of the explicit read grant. Omit that grant to keep the sensitive-file rule in force. To require human approval for a tool, use a named rule with `action = "ask"`.
+
+By default, the harness asks about custom tools, external host paths, sensitive file targets, writes to protected instructions or configuration, actions on external containers and detected sensitive outbound web data. Other calls can go to the reviewer, including recursive searches, content searches, hidden files, delegation, container launches and web access. Path rules check the resolved target of the call. They cannot screen every descendant of a directory traversal, archive or copy. Existing execution safeguards still apply.
+
+### Rule reference
+
+The [example configuration](../durandal.example.toml) lists all default rules. Override a named rule by field, replace an array in full or set `enabled = false`. Set `[intelligent].builtinRules` to false to start from an empty set. Trusted project settings can override eligibility. Only personal settings and `DURANDAL_CONFIG` can change disclosure and redaction.
+
+- Each rule has an `action` of `ask` or `review`. Highest priority wins, with `ask` winning ties. Priority defaults to zero. The fallback `default` is `review`. A review still requires a successful verdict.
+- Combine `tools`, `paths`, `arguments` and `facts` with AND. Candidate lists use OR. Omitted conditions impose no restrictions. An indeterminate restriction prompts when it could change the outcome.
+- Paths are canonical. Anchor globs at the launch directory, `~/` or `/`. Use `*` and `?` within components and `**` for zero or more components, including hidden entries. By default `ask` globs ignore case and `review` globs respect it. Override with `caseSensitive`.
+- `arguments` match validated arguments after hooks, preserving omissions and resolving host paths. Scalars mean equality and arrays mean membership. Operators include `eq`, `ne`, `in`, `notIn`, `exists`, `gt`, `gte`, `lt`, `lte`, `glob` and `regex`. An absent argument matches only `exists = false`. Use nested tables for properties and `any`, `all`, `none` or `count` for arrays. Empty arrays satisfy `none` but fail `any` and `all`. For example, `arguments = { ports = { any = { host = { lt = 1024 } } } }` checks published host ports.
+- `facts` describe effective behavior. Common fields include `agent`, `customTool`, `localExecution`, `argumentsModified` and `sensitiveContentDetected`. File operations expose `canonicalPath`, `relativePath` for internal targets, `externalPath`, `hiddenPath`, `fileExists`, `fileSize`, `directory`, `overwrite`, `contentBytes`, `recursive` and `depth` where applicable.
+- Container facts include `externalContainer`, `container`, `image`, `portsPublished`, `removeOnExit`, `sessionOnly`, `shell` and `transferDirection`. Web operations expose `host`, `protocol`, `effectiveLimit`, `endpoint`, `service` or `disclosure`. Delegation exposes `action` and questions expose `questionCount`.
+
+### What the reviewer sees
+
+The reviewer receives the operation, its resolved facts, requester, launch directory, batch proposals and previous decisions, plus the script for code-mode calls. Later batch entries are proposals until their hooks and checks run. The harness reassesses changed filesystem facts before dispatch. The reviewer receives original user messages, goal starts and steering, assistant exchanges, interactive answers and selected history. Entries survive compaction and reopening until a reset. Earlier objectives provide context. Only genuine user input grants authority. Project and skill instructions can constrain or clarify work.
+
+The default review state budget is 131072 UTF-8 bytes. Recent history is selected within the remaining space. Local results default to metadata. After a script receives local results, subsequent arguments may depend on those results. Withholding essential arguments or instructions prompts the user. Increasing visibility may transmit local data to the provider. Redaction runs locally across reviewer evidence and is best effort. It leaves execution arguments and stored history unchanged.
+
+Each review adds a provider request and may incur charges. Authorization, relevance, proportionality, containment, recoverability and compliance with constraints must each reach `threshold` (default 0.95). ChatGPT estimates confidence in a tool-free request. Native classifiers return probabilities. Approval is valid once and appears as **intelligently approved**. An unavailable model, invalid response, timeout (default 30000 ms), insufficient evidence, stale intent or low score requires manual approval. If no prompt is available the call is blocked.
 
 ## Session grants
 
@@ -95,7 +122,7 @@ sequenceDiagram
     H->>P: Check policy and session grants
     opt Intelligent mode and no session decision
         P->>M: Review risk and user intent
-        M-->>P: Return three probabilities
+        M-->>P: Return six probabilities
     end
     opt User approval still required
         P->>U: Show resolved arguments

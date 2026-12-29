@@ -11,6 +11,7 @@ export type RunBatch = <T>(
   id: TaskId,
   calls: readonly (() => Promise<T>)[],
   onApproval?: (waiting: boolean) => void,
+  evidence?: { code?: string; calls: readonly { name: string; args?: unknown }[]; local: boolean },
 ) => Promise<T[]>;
 
 export const maxCalls = 64;

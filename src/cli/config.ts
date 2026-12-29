@@ -6,7 +6,7 @@ import { type Config, overlay } from "./config-layer.ts";
 
 type Source = { kind: "file"; path: string; optional: boolean } | { kind: "inline"; json: string };
 
-function readLayer(base: Config, source: Source): Config {
+function readLayer(base: Config, source: Source, project: boolean = false): Config {
   const label = source.kind === "inline" ? "DURANDAL_CONFIG" : source.path;
   try {
     const content = source.kind === "inline" ? source.json : readFileSync(source.path, "utf8");
@@ -15,7 +15,7 @@ function readLayer(base: Config, source: Source): Config {
       source.path.endsWith(".json") ||
       content.trimStart().startsWith("{");
     const value: unknown = json ? JSON.parse(content) : parse(content);
-    return overlay(base, value);
+    return overlay(base, value, project);
   } catch (error) {
     if (
       source.kind === "file" &&
@@ -46,7 +46,7 @@ export function loadConfig(
     { kind: "file", path: join(root, "durandal", "durandal.toml"), optional: true },
   );
   const projectSource = { kind: "file", path: join(cwd, "durandal.toml"), optional: true } as const;
-  const local = trustProject ? readLayer(user, projectSource) : user;
+  const local = trustProject ? readLayer(user, projectSource, true) : user;
   if (!DURANDAL_CONFIG) return local;
   return DURANDAL_CONFIG.trimStart().startsWith("{")
     ? readLayer(local, { kind: "inline", json: DURANDAL_CONFIG })

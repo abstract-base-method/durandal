@@ -79,14 +79,14 @@ export const flags = {
       "time and timer tools, questions and subagents. Other calls require approval.",
       "Explicit by-tool mode asks for any tool without a configured rule.",
       "allow-from-base approves paths within the launch directory and asks otherwise.",
-      "intelligent approves low-risk calls and asks otherwise. Durandal exits if the session provider cannot supply a decision model in this mode.",
+      "intelligent reviews actions in context and asks when uncertain or unavailable.",
     ],
   },
   tool: {
     type: "string",
     argument: "<name>=<rule>",
     multiple: true,
-    description: "Set a rule in by-tool mode",
+    description: "Set a rule in by-tool or intelligent mode",
     details: [`Choose from ${toolRules.join(", ")}.`],
   },
 } satisfies Record<string, Flag>;

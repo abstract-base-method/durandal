@@ -1,6 +1,9 @@
 import { parseArgs } from "node:util";
 import type { Policy } from "@durandal/hooks/policy";
 import type { WebConfig } from "@durandal/tools";
+import { eligibility } from "../chat/permission-eligibility.ts";
+import type { ReviewConfig } from "../chat/review-config.ts";
+import { redactor } from "../chat/review-redaction.ts";
 import { SessionStore } from "../chat/session-store.ts";
 import type { TurnBudgetLimits } from "../chat/turn-budget.ts";
 import type { Palette } from "../ui/theme/palette.ts";
@@ -17,6 +20,7 @@ export interface Options extends ThemeOptions {
   model: string | undefined;
   defaultModel: string | undefined;
   decisionModel: string | undefined;
+  intelligent?: ReviewConfig;
   permissions: Policy;
   theme: Palette | undefined;
   launchLogo: boolean;
@@ -35,6 +39,10 @@ export function parseOptions(
   const { DURANDAL_THEME } = env;
   const trustProject = values["trust-project"] ?? false;
   const config = values.help ? {} : loadConfig(env, cwd, trustProject);
+  if (config.intelligent) {
+    eligibility(config.intelligent, cwd);
+    redactor(config.intelligent);
+  }
   const themes = resolveThemes(config.themes);
   const explicit = values.theme ?? DURANDAL_THEME ?? config.theme;
   const saved =
@@ -55,6 +63,7 @@ export function parseOptions(
   if (decisionModel !== undefined && !/^\S+$/.test(decisionModel))
     throw new Error("Use --decision-model with a model ID or provider/id.");
   return {
+    ...(config.intelligent && { intelligent: config.intelligent }),
     ...(config.web && { web: config.web }),
     ...(config.turnBudget && { turnBudget: config.turnBudget }),
     maxConcurrentCompletions: limit,

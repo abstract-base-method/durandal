@@ -139,7 +139,7 @@ Title and goal-label requests share the provider concurrency limit and have a sh
 
 Agents share [session grants](hooks.md#session-grants) and a [file writer](../src/tools/core/file-writer.ts). The writer queues `write_file` and `write_content` operations. For a range edit, it reads, transforms, and writes the file before starting the next edit. An earlier edit can still shift line numbers. Assign separate files to agents when possible.
 
-Durandal records child tasks, agent messages and goal feedback with their source. Generation requests present model-generated information as assistant evidence. Compaction preserves the delegated assignment for a child and the genuine goal and steering criteria for goal review. The permission reviewer uses genuine user entries from the root conversation, including goal starts and steering, across compaction. A newly accepted user instruction invalidates outstanding intelligent verdicts.
+Durandal records child tasks, agent messages and goal feedback with their source. Generation requests present model-generated information as assistant evidence. Compaction preserves the delegated assignment for a child and the genuine goal and steering criteria for goal review. The permission ledger incrementally indexes root conversation events, including goal starts, steering and validated question answers. It reconstructs exchanges from durable entries after reopening and treats compaction summaries as non-authoritative. A newly accepted user instruction invalidates outstanding intelligent verdicts.
 
 ## Add commands and flags
 

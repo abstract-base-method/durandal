@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { createHooks, promptHookMessages, type ReviewDecision } from "@durandal/hooks";
+import { createHooks, promptHookMessages } from "@durandal/hooks";
 import type { Approvals } from "@durandal/hooks/approvals";
 import {
   createTools,
@@ -11,8 +11,11 @@ import {
   WebPolicy,
   withDiscovery,
 } from "@durandal/tools";
+import type { Answer } from "@durandal/tools/answer";
+import type { Question } from "@durandal/tools/question";
 import type { Questions } from "@durandal/tools/questions";
 import { type Context, BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
+import { copyJson } from "@earendil-works/chord/json";
 import type { Models } from "@earendil-works/pi-ai/models";
 import {
   CompactionTask,
@@ -21,22 +24,21 @@ import {
   createRegistry,
   defineExtension,
   Harness,
-  type HookApi,
   type JsonObject,
   type Storage,
   type TaskId,
-  type ToolHookCall,
   type ToolRegistration,
+  type Tx,
 } from "@earendil-works/pi-durable";
+import { agentId } from "./agent-id.ts";
 import { agentTask } from "./agent-task.ts";
 import { Agents } from "./agents.ts";
 import { limitCompletions } from "./completion-limit.ts";
 import { DecisionModel } from "./decision-model.ts";
-import { IntentLedger } from "./intent-ledger.ts";
+import { answerEvent, IntentLedger } from "./intent-ledger.ts";
 import { createModelGateway } from "./model-gateway.ts";
 import type { ChatOptions } from "./options.ts";
-import { eligibleForIntelligentReview } from "./permission-eligibility.ts";
-import { reviewPermission } from "./permission-review.ts";
+import { createReviewer } from "./permission-reviewer.ts";
 import { ProjectInstructions } from "./project-instructions.ts";
 import { removeHistoricalPromptGuidance, sanitizePromptGuidance } from "./prompt-sections.ts";
 import { projectPromptProvenance } from "./provenance.ts";
@@ -131,40 +133,41 @@ export async function createRuntime(
     (): boolean => permissions.usesDecisionModel,
     options.decisionModel,
   );
-  permissions.review = async (
-    call: ToolHookCall,
-    api: HookApi,
-    context: Context,
-  ): Promise<ReviewDecision> => {
-    if (!eligibleForIntelligentReview(call, base, options.tools === undefined))
-      return { kind: "ask" };
-    const { root } = timeline;
-    if (!root) throw new Error("No active session.");
-    try {
-      const snapshot = await intent.snapshot(root, api, context);
-      if (!snapshot?.isCurrent()) return { kind: "ask" };
-      return await reviewPermission(
-        await decision.require(),
-        root,
-        base,
-        call,
-        api,
-        context,
-        snapshot,
-      );
-    } catch {
-      context.abortSignal?.throwIfAborted();
-      if (!permissions.usesDecisionModel) return { kind: "ask" };
-      const failure = decision.fail(
-        `Intelligent permissions could not use decision model ${decision.name}. Check provider access or use --permissions ask.`,
-      );
-      // Pi converts a thrown hook error to a tool result. Stop the whole run instead.
-      void root.abort(ctx, { background: true }).catch((): void => {});
-      throw failure;
-    }
-  };
+  const reviewer = createReviewer({
+    options,
+    base,
+    batch,
+    decision,
+    intent,
+    timeline,
+    projectInstructions,
+    skills,
+  });
+  permissions.checked = reviewer.checked;
+  permissions.review = reviewer.review;
   const timers = new SessionTimers();
-  const questions: Questions = { prompt: undefined };
+  const questions: Questions = {
+    prompt: undefined,
+    answered: async (
+      items: readonly Question[],
+      answers: Answer[],
+      id: ConversationId,
+    ): Promise<void> => {
+      const root = timeline.root;
+      if (!root) throw new Error("No active session");
+      intent.queue();
+      try {
+        const data = { agent: agentId(id), questions: copyJson(items), answers: copyJson(answers) };
+        await root.commit(async (tx: Tx): Promise<void> => {
+          await tx.appendEntry(answerEvent, root.id, { data });
+        }, ctx);
+        intent.admitted();
+      } catch (error: unknown) {
+        intent.failedAdmission();
+        throw error;
+      }
+    },
+  };
   let agents: Agents | undefined;
   const transit: Transit = async (...args) => {
     if (!agents) throw new Error("No active session.");
@@ -212,7 +215,7 @@ export async function createRuntime(
             ? []
             : withDiscovery(
                 tools.filter((tool: ToolRegistration): boolean => enabled(tool.name)),
-                batch,
+                reviewer.batch,
               ).map(wrap),
         tasks: [agentTask],
         sections: [projectInstructions.section],

@@ -90,13 +90,18 @@ async function fixture(
 }
 
 function decisions(): Response {
-  const answers = ["security", "stability", "intent"].map(
-    (name: string): { name: string; type: string; probability: number } => ({
-      name,
-      type: "predicate",
-      probability: 0.99,
-    }),
-  );
+  const answers = [
+    "authorization",
+    "relevance",
+    "proportionality",
+    "containment",
+    "recoverability",
+    "constraints",
+  ].map((name: string): { name: string; type: string; probability: number } => ({
+    name,
+    type: "predicate",
+    probability: 0.99,
+  }));
   return Response.json({ answers });
 }
 
@@ -140,7 +145,14 @@ test("ChatGPT reviews use the selected subscription model even with an environme
     requests.push(request);
     if (request.url.endsWith("/models")) return catalog();
     return review(
-      JSON.stringify({ security: 0.99, stability: 1, intent: requests.length === 2 ? 0.95 : 0.94 }),
+      JSON.stringify({
+        authorization: 0.99,
+        proportionality: 1,
+        recoverability: 1,
+        constraints: 1,
+        containment: 1,
+        relevance: requests.length === 2 ? 0.95 : 0.94,
+      }),
     );
   };
   const { chat, write, path } = await fixture(t, signIn, fetch, undefined, "ask");
@@ -209,7 +221,7 @@ test("explicit OpenAI model skips selection and uses the native Decisions API", 
   assert.equal(await readFile(path, "utf8"), "first");
 });
 
-test("ChatGPT sign-in alone supports a configured reviewer and stops on invalid output", async (t: TestContext): Promise<void> => {
+test("ChatGPT sign-in alone supports a configured reviewer and blocks invalid output without a prompt", async (t: TestContext): Promise<void> => {
   const env = process.env;
   t.after((): void => {
     process.env = env;
@@ -221,13 +233,15 @@ test("ChatGPT sign-in alone supports a configured reviewer and stops on invalid 
     if (request.url.endsWith("/models")) return catalog();
     assert.equal(request.url, "https://api.openai.com/v1/responses");
     return review(
-      ++calls === 1 ? '{"security":1,"stability":1,"intent":1}' : '{"security":1,"stability":1}',
+      ++calls === 1
+        ? '{"authorization":1,"relevance":1,"proportionality":1,"containment":1,"recoverability":1,"constraints":1}'
+        : '{"security":1,"stability":1}',
     );
   };
   const { chat, path, write } = await fixture(t, signIn, fetch, "openai/gpt-6-luna");
   assert.equal(chat.decisionModel, "openai/gpt-6-luna");
   await write("first");
-  await assert.rejects(write("second"), /could not use decision model/);
+  await write("second");
   assert.equal(await readFile(path, "utf8"), "first");
 });
 
@@ -242,31 +256,34 @@ test("a lost subscription cannot switch a review to API billing", async (t: Test
     "openai",
     async (): Promise<Credential> => ({ type: "api_key", key: "sk-never-use" }),
   );
-  await assert.rejects(write("first"), /could not use decision model/);
+  await write("first");
   assert.equal(calls, 1);
   await assert.rejects(readFile(path), { code: "ENOENT" });
 });
 
-test("unavailable ChatGPT models stop intelligent mode without a Decisions fallback", async (t: TestContext): Promise<void> => {
-  await assert.rejects(
-    fixture(t, signIn, async (): Promise<Response> => catalog(), "gpt-5.5"),
-    /unavailable for openai/,
+test("unavailable ChatGPT models require manual approval without a Decisions fallback", async (t: TestContext): Promise<void> => {
+  assert.equal(
+    (await fixture(t, signIn, async (): Promise<Response> => catalog(), "gpt-5.5")).chat
+      .decisionModel,
+    undefined,
   );
-  await assert.rejects(
-    fixture(t, signIn, async (): Promise<Response> => Response.json({ models: [] })),
-    /decision model from openai/,
+  assert.equal(
+    (await fixture(t, signIn, async (): Promise<Response> => Response.json({ models: [] }))).chat
+      .decisionModel,
+    undefined,
   );
-  await assert.rejects(
-    fixture(t, signIn, async (): Promise<Response> => new Response(null, { status: 401 })),
-    /Cannot list decision models/,
+  assert.equal(
+    (await fixture(t, signIn, async (): Promise<Response> => new Response(null, { status: 401 })))
+      .chat.decisionModel,
+    undefined,
   );
 });
 
 test("explicit model must be a decision model on the active provider", async (t: TestContext): Promise<void> => {
   const fetch: typeof globalThis.fetch = async () => assert.fail("Unexpected request");
   for (const name of ["openai/gpt-4.1-mini", "github-copilot/gpt-6-luna-decisions"])
-    await assert.rejects(
-      fixture(t, { type: "api_key", key: "sk-test-only" }, fetch, name),
-      /unavailable for openai/,
+    assert.equal(
+      (await fixture(t, { type: "api_key", key: "sk-test-only" }, fetch, name)).chat.decisionModel,
+      undefined,
     );
 });
