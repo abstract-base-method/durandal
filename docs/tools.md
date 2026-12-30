@@ -1,6 +1,6 @@
 # Tool reference
 
-The model sees only `list`, `search`, and `use`, even after discovering a tool. Durandal keeps the full catalog out of the prompt. Use the underlying names below in the `[tools]` table to [configure permissions](hooks.md#configure-tool-access). Press **Ctrl+O** to inspect arguments and results in the terminal.
+The model sees `todo` alongside `list`, `search`, and `use`. Durandal keeps the full catalog out of the prompt. Use the underlying names below (except `todo`) in the `[tools]` table to [configure permissions](hooks.md#configure-tool-access). Press **Ctrl+O** to inspect arguments and results in the terminal.
 
 ## Discover and use tools
 
@@ -36,6 +36,29 @@ Pass `code` as the body of an async JavaScript function. For example, to return 
 Durandal collects approvals for all calls submitted together before any of them run. This includes multiple `use` requests in one model response. In code mode, issue independent calls together with `Promise.all` to review them together. If the script waits for a tool result before issuing more calls, Durandal reviews those calls when the script submits them.
 
 Approved tools run sequentially in request order, even with `Promise.all`. Earlier effects remain if a later operation fails or the user cancels during execution. `deny-all` disables all three entry points.
+
+## Todo plans
+
+The model can call `todo` directly in every permission mode. Each conversation has its own plan, saved with the session. Planning never grants access to another tool.
+
+For example, this `set` call creates a group with two independent tasks and a follow-up that depends on both:
+
+```json
+{
+  "action": "set",
+  "tasks": [
+    { "id": "docs", "task": "Document the CLI" },
+    { "id": "usage", "parent": "docs", "task": "Update usage examples in README.md" },
+    { "id": "flags", "parent": "docs", "task": "Check the flags in docs/setup.md" },
+    { "id": "review", "task": "Review both edits", "dependsOn": ["docs"] }
+  ]
+}
+```
+
+- `set` replaces the plan; an empty array clears it. Use unique IDs and reference them with `parent` and `dependsOn`. Groups inherit their children's progress and pass their prerequisites down. Missing references, cycles and inconsistent statuses leave the previous plan intact.
+- `{"action":"list"}` shows each task's status and `blockedBy` IDs, plus the `ready` list of pending, unblocked leaves. In this example, `usage` and `flags` are ready.
+- `{"action":"update","id":"usage","status":"done"}` changes a leaf's status. Leaves default to `pending` and can only move to `in_progress` or `done` when prerequisites are done. Omit status on groups.
+- `{"action":"delegate","id":"flags"}` sends the ready leaf's task text to `subagent`, subject to normal permissions. Make that text self-contained. The child uses the current model unless you supply a `model` ID from the same provider. By default the call waits for the answer. To run independent tasks concurrently, set `background: true` on each delegation and use `subagent` with `action: "wait"` and `to` set to each returned agent ID. Successful delegation leaves the task `in_progress` until the parent reviews the work and updates it.
 
 ## Files and directories
 

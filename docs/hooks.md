@@ -25,10 +25,10 @@ launch_container = "deny"
 | `intelligent`       | Review eligible operations against the user’s objective and constraints. Ask on uncertainty.                       |
 | `allow-from-base`   | Allow calls with a resolved `path` inside the launch directory. Ask for external paths and calls without a `path`. |
 | `allow-all`         | Allow all available tools unless you denied them for the session.                                                  |
-| `deny-all`          | Disable all tools.                                                                                                 |
+| `deny-all`          | Disable all tools except `todo` planning.                                                                          |
 | `by-tool` (default) | Apply the rule for each tool independently.                                                                        |
 
-These rules apply to every tool, including container copies. For example, set `copy_to_container = "allow-all"` to allow uploads without prompting. In intelligent mode the default rules ask about transfers involving external containers, sensitive files or external host paths. Git ignore and file-type checks still apply to allowed transfers.
+The reserved [`todo` planner](tools.md#todo-plans) needs no permission and cannot be configured in `[tools]`. Delegation still requires `subagent` permission. These rules apply to every catalog tool, including container copies. For example, set `copy_to_container = "allow-all"` to allow uploads without prompting. In intelligent mode the default rules ask about transfers involving external containers, sensitive files or external host paths. Git ignore and file-type checks still apply to allowed transfers.
 
 Use `/permissions` to change the current mode. You can switch back to `by-tool` only if the session started in that mode. Durandal refreshes the list of available tools when the mode changes.
 
@@ -103,7 +103,7 @@ Durandal resolves the top-level `path` before it displays a prompt. It checks th
 
 ## Hook execution order
 
-The [hook registry](../src/hooks/defaults.ts) installs optional handlers from `ChatOptions.hooks` alongside the permission and timeline hooks. `preCompletion` sees the model's `list`, `search`, and `use` requests. `preTool`, approval prompts, and `postTool` apply to the underlying calls, not the discovery wrappers. For example, a script that reads two files produces two `read_file` calls. The diagram shows the sequence for one such call.
+The [hook registry](../src/hooks/defaults.ts) installs optional handlers from `ChatOptions.hooks` alongside the permission and timeline hooks. `preCompletion` sees the model's `todo`, `list`, `search`, and `use` requests. `preTool`, approval prompts, and `postTool` apply to the underlying calls, not the discovery wrappers. For example, a script that reads two files produces two `read_file` calls. The diagram shows the sequence for one such call.
 
 ```mermaid
 sequenceDiagram

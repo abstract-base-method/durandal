@@ -77,6 +77,8 @@ export function reviewContext({
   for (const entry of snapshot.history.toReversed()) {
     const { role, text, args, ...metadata } = entry;
     const local = role === "local";
+    // A todo delegation returns the nested subagent's answer verbatim.
+    const agentOutput = metadata["name"] === "subagent" || metadata["name"] === "todo";
     const target =
       local && args && typeof args === "object" && !Array.isArray(args) ? args["path"] : undefined;
     const skill = typeof target === "string" && skills.has(target) ? target : undefined;
@@ -100,7 +102,7 @@ export function reviewContext({
       (local ? showLocal(level, text) : visible(level)) &&
       (!skill || showLocal(visibility.skillInstructions, text)) &&
       (role !== "result" || showBatchResults) &&
-      (metadata["name"] !== "subagent" || visible(visibility.subagentMessages))
+      (!agentOutput || visible(visibility.subagentMessages))
     ) {
       item["text"] = text.slice(0, 4096);
       if (text.length > 4096) item["truncated"] = true;

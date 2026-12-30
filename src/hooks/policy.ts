@@ -53,6 +53,8 @@ export function defaultPolicy(overrides: ReadonlyMap<string, Rule> = new Map()):
 }
 
 export function policyRule(policy: Policy, name: string, automatic: boolean = false): Rule {
+  // Reserved planner; delegated work is checked separately as subagent.
+  if (name === "todo") return "allow";
   const override = policy.overrides?.get(name);
   if (override === "deny") return "deny";
   switch (policy.mode) {

@@ -33,6 +33,7 @@ test("list and search follow current permissions without exposing wrappers or as
     "start_timer",
     "stop_timer",
     "subagent",
+    "todo",
     "web_get",
     "write_content",
   ]);

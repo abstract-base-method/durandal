@@ -20,7 +20,7 @@ const permissions: Readonly<Record<string, string>> = {
   ask: "Ask before using tools",
   intelligent: "Review calls in context and ask when uncertain",
   "allow-from-base": "Allow local paths and ask otherwise",
-  "deny-all": "Block every tool call",
+  "deny-all": "Block all tools except todo planning",
   "allow-all": "Allow all tools, including writes anywhere",
   "by-tool": "Restore configured tool rules",
 } satisfies Record<Policy["mode"], string>;

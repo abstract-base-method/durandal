@@ -77,6 +77,8 @@ export function registerHooks(
       await timeline?.beforeTool(call, api, ctx);
       return undefined;
     }
+    // Direct planner calls share the discovery wrappers' execution order.
+    if (!call.parent) await rounds.start(call, api, ctx);
     let decision = await permissions.check(call, api, ctx, approvalDetails?.(call.name));
     permissions.reviewer?.checked(call, decision);
     if (decision.kind === "deny") return { block: decision.block };

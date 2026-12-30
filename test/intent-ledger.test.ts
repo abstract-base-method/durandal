@@ -149,12 +149,13 @@ test("restricted review history omits transformed batch results", (): void => {
     history: [
       { role: "local", name: "read_file", args: { path }, text: "private skill text" },
       { role: "local", name: "subagent", text: "private agent text" },
+      { role: "local", name: "todo", args: { action: "delegate" }, text: "private todo response" },
       { role: "result", text: "excerpt: private" },
     ],
   };
   for (const disclosure of [
     { skillInstructions: "none" },
-    { subagentMessages: "metadata" },
+    { subagentMessages: "metadata", localResults: "full" },
     {},
   ] as const) {
     const state = reviewContext({
@@ -166,6 +167,7 @@ test("restricted review history omits transformed batch results", (): void => {
       clean: (value: JsonValue): JsonValue => value,
     });
     assert.ok(state);
+    assert.doesNotMatch(JSON.stringify(state), /private todo response/);
     assert.equal(
       JSON.stringify(state).includes("excerpt: private"),
       !Object.keys(disclosure).length,

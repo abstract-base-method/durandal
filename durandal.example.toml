@@ -42,7 +42,7 @@
 ##   "ask"              Ask before running a tool.
 ##   "intelligent"      Review calls in context and ask when a rule or uncertain verdict requires it.
 ##   "allow-from-base"  Allow paths within the launch directory and ask otherwise.
-##   "deny-all"         Block all tools.
+##   "deny-all"         Block all tools except todo planning.
 ##   "allow-all"        Allow all tools without asking.
 ##   "by-tool"          Use the rules in [tools] (default mode).
 # permissions = "by-tool"

@@ -9,6 +9,7 @@ import {
   isDiscoveryTool,
   SessionTimers,
   type Transit,
+  todo,
   WebPolicy,
   withDiscovery,
 } from "@durandal/tools";
@@ -200,7 +201,7 @@ export async function createRuntime(
         name: "durandal",
         tools:
           permissions.mode === "deny-all"
-            ? []
+            ? [wrap(todo)]
             : withDiscovery(
                 tools.filter((tool: ToolRegistration): boolean => enabled(tool.name)),
                 reviewer.batch,
