@@ -1,4 +1,4 @@
-import type { AgentRequest, Transit } from "@durandal/tools";
+import { type AgentRequest, assignTodoAgent, type Transit } from "@durandal/tools";
 import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
 import { contentText } from "@earendil-works/pi-ai";
 import type { Models } from "@earendil-works/pi-ai/models";
@@ -42,6 +42,10 @@ export class Agents {
     this.active.set("root", { conversation: root });
   }
 
+  isActive(name: string): boolean {
+    return this.active.has(name);
+  }
+
   clearResults(): void {
     this.launched.clear();
   }
@@ -55,7 +59,8 @@ export class Agents {
     switch (request.action) {
       case "list": {
         const agents = [];
-        for (const [id, member] of this.active) agents.push({ id, parent: member.parent });
+        for (const [id, member] of this.active)
+          agents.push({ id, parent: member.parent, todo: member.todo });
         const models = await api.models.getAvailable(parent.provider);
         return JSON.stringify({
           self: from,
@@ -116,6 +121,7 @@ export class Agents {
       );
       await recordInstructions(child, [this.timeline.launch], "launch", ctx);
       const id = agentId(child.id);
+      const todo = await assignTodoAgent(api, child.id, ctx);
       const input = await child.submit(
         {
           ...createSyntheticInput(request.task, from, "launch"),
@@ -123,7 +129,8 @@ export class Agents {
         },
         ctx,
       );
-      this.active.set(id, { conversation: child, parent: from });
+      this.active.set(id, { conversation: child, parent: from, ...(todo && { todo }) });
+      if (todo) this.timeline.todosChanged?.();
       if (!owner) return this.answer(child, input, model, ctx);
       const answer = this.answer(child, input, model, BACKGROUND_CONTEXT).catch(
         (error: unknown): string => JSON.stringify({ id, error: String(error) }),
@@ -154,7 +161,9 @@ export class Agents {
       );
       return JSON.stringify({ id, ...model, answer: answer ? contentText(answer.content) : "" });
     } finally {
+      const assigned = this.active.get(id)?.todo;
       this.active.delete(id);
+      if (assigned) this.timeline.todosChanged?.();
     }
   }
 }

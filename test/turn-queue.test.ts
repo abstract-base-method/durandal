@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
 import { setImmediate } from "node:timers/promises";
-import { type FauxResponseFactory, fauxAssistantMessage } from "@earendil-works/pi-ai";
+import {
+  type AssistantMessage,
+  type FauxResponseFactory,
+  fauxAssistantMessage,
+  fauxToolCall,
+} from "@earendil-works/pi-ai";
 import { MemoryStorage } from "@earendil-works/pi-durable";
 import { stripTerminalSequences, TuiAltScreen } from "@earendil-works/pi-tui";
 import type { Line } from "../src/chat/line.ts";
@@ -145,4 +150,67 @@ test("late tool history cannot replace a newer view of the same turn", async (t:
   assert.equal(update, undefined);
   assert.equal(stream, undefined);
   assert.doesNotMatch(screen.transcript.render(70).join("\n"), /in progress/);
+});
+
+test("the session panel tracks a foreground worker through its own nested plan and review", {
+  timeout: 5000,
+}, async (t: TestContext): Promise<void> => {
+  const { models, faux } = fauxModels();
+  const chat = await openChat(new MemoryStorage(), models);
+  t.after((): Promise<void> => chat.close());
+  const tui = new TuiAltScreen(new VirtualTerminal());
+  const screen = new Screen(tui, chat.session);
+  using status = new TerminalStatus(tui.terminal, false);
+  tui.start();
+  t.after((): void => tui.stop());
+  const turns = await createTurnQueue(
+    tui,
+    screen,
+    {
+      ...chat,
+      requestTitle: async (): Promise<undefined> => undefined,
+    },
+    status,
+    (error: unknown): void => assert.fail(String(error)),
+  );
+  const release = Promise.withResolvers<void>();
+  t.after((): void => {
+    release.resolve();
+    turns.close();
+  });
+  await t.waitFor((): void => assert.equal(screen.turn, undefined));
+  const assign = (task: string): AssistantMessage =>
+    fauxAssistantMessage(
+      [
+        fauxToolCall("todo", { action: "set", tasks: [{ id: "same", task }] }),
+        fauxToolCall("todo", { action: "delegate", id: "same" }),
+      ],
+      { stopReason: "toolUse" },
+    );
+  faux.setResponses([
+    assign("Publish"),
+    assign("Edit"),
+    async (): Promise<AssistantMessage> => {
+      await release.promise;
+      return fauxAssistantMessage("Edited");
+    },
+    fauxAssistantMessage("Published"),
+    fauxAssistantMessage("Review"),
+  ]);
+  turns.send({ kind: "message", text: "Try it" });
+  const frame = (): string => {
+    tui.renderNow();
+    return tui.getScreenLines().map(stripTerminalSequences).join("\n");
+  };
+  await t.waitFor((): void => assert.match(frame(), /1 sub 2 live/));
+  const [parent, child] = screen.todos.tasks;
+  assert.ok(parent && child);
+  assert.equal(child.owner, parent.agents[0]?.name);
+  assert.equal(child.parent, parent.key);
+  assert.notEqual(child.key, parent.key);
+  release.resolve();
+  await t.waitFor((): void => assert.equal(screen.turn, undefined));
+  await t.waitFor((): void => assert.match(frame(), /1 sub 0 live/));
+  turns.reset();
+  await t.waitFor((): void => assert.deepEqual(screen.todos.tasks, []));
 });

@@ -149,9 +149,15 @@ test("delegation uses the selected or same-provider model, isolates child plans 
   t.after((): Promise<void> => resumed.close());
   faux.setResponses([run(todo({ action: "list" })), fauxAssistantMessage("OK")]);
   await resumed.send("Continue");
+  const saved = await resumed.todos();
+  assert.equal(saved[0]?.agents.length, 1);
+  assert.equal(saved[3]?.agents.length, 1);
+  assert.equal(saved[3]?.agents[0]?.working, false);
   const output = (await resumed.history()).at(-2)?.text ?? "";
   assert.deepEqual(ready(output), ["client"]);
   assert.match(output, /"server".*"in_progress"/);
+  await resumed.reset();
+  assert.deepEqual(await resumed.todos(), []);
 });
 
 test("independent todos can launch concurrently and return child IDs for wait", {
@@ -172,7 +178,12 @@ test("independent todos can launch concurrently and return child IDs for wait", 
     for (const message of messages)
       if (message.role === "toolResult") results.push(contentText(message.content));
     if (!results.length) {
-      if (++children === 2) together.resolve();
+      if (++children === 2) {
+        const active = await chat.todos();
+        assert.equal(active[0]?.agents[0]?.working, true);
+        assert.equal(active[1]?.agents[0]?.working, true);
+        together.resolve();
+      }
       await together.promise;
       return fauxAssistantMessage("Finished");
     }

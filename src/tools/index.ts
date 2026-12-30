@@ -49,6 +49,8 @@ export { SessionTimers } from "./clock/timers.ts";
 export { traversalDepth } from "./core/directory.ts";
 export { agentInstructions, filePaths, type InstructionFile } from "./core/index.ts";
 export type { AgentRequest, Transit } from "./subagent/index.ts";
+export { assignTodoAgent, todoDocument } from "./todo/document.ts";
+export { plan as todoPlan } from "./todo/plan.ts";
 export { validateWebConfig, type WebConfig, webSchema } from "./web/config.ts";
 export { WebPolicy } from "./web/domains.ts";
 export { cleanSearch } from "./web/search/container.ts";

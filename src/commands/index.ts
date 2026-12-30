@@ -56,10 +56,19 @@ export const commands: readonly Command[] = [
   },
   {
     name: "agents",
+    aliases: ["subagents"],
     description: "Browse the agent tree and chats",
     duringTurn: true,
     execute(context: CommandContext): void {
       context.showAgents();
+    },
+  },
+  {
+    name: "todo",
+    description: "Browse the task tree and workers",
+    duringTurn: true,
+    execute(context: CommandContext): void {
+      context.showTodos();
     },
   },
   skill,

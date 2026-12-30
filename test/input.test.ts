@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { stripTerminalSequences, TuiAltScreen } from "@earendil-works/pi-tui";
-import type { AgentView, Prompt } from "../src/chat/session.ts";
+import type { AgentView, Prompt, TodoNode } from "../src/chat/session.ts";
 import { bindInput } from "../src/ui/bind-input.ts";
 import { Screen } from "../src/ui/screen.ts";
 import { VirtualTerminal } from "./virtual-terminal.ts";
@@ -434,4 +434,75 @@ test("command completion hands off to skill names and the standalone picker also
   terminal.input("\t");
   assert.equal(editor.getText(), "/skill docs ");
   assert.deepEqual(events, []);
+});
+
+function task(key: string, parent?: string): TodoNode {
+  return {
+    key,
+    id: key,
+    parent,
+    owner: "root",
+    task: key,
+    status: "pending",
+    agents: [],
+    blockedBy: [],
+  };
+}
+
+test("/todo opens a live modal with parent, child and peer navigation; /subagents follows task groups", async (t: TestContext): Promise<void> => {
+  const { screen, terminal, submit, rendered, events } = inputWindow(t);
+  screen.turn = { started: Date.now(), reviewing: false, pending: [] };
+  submit("/todo");
+  assert.match(rendered(), /No tasks yet/);
+  const group = task("Publish");
+  const write = task("Write", "Publish");
+  const review = task("Review", "Publish");
+  write.agents.push({ name: "one", working: true });
+  review.blockedBy.push("Write");
+  screen.todos.update([group, write, review, task("Other")]);
+  assert.match(rendered(), /› ○ Publish/);
+  terminal.input("\x1b[B");
+  assert.match(rendered(), /one working/);
+  terminal.input("\x1b[C");
+  assert.match(rendered(), /Review · blocked by Write/);
+  terminal.input("\x1b[A");
+  assert.match(rendered(), /› ○ Publish/);
+  terminal.input("\x1b[C");
+  assert.match(rendered(), /› ○ Other/);
+  terminal.input("\x1b[D");
+  assert.doesNotMatch(rendered(), /next peer/);
+  submit("/subagents");
+  await setImmediate();
+  assert.match(rendered(), /one · Write/);
+  terminal.input("\x1b[B");
+  await setImmediate();
+  assert.match(rendered(), /› .*Publish/);
+  terminal.input("\x1b[B");
+  await setImmediate();
+  assert.match(rendered(), /Chat for one/);
+  terminal.input("\x1b[A");
+  terminal.input("\x1b[C");
+  await setImmediate();
+  assert.match(rendered(), /Chat for two/);
+  terminal.input("\x1b[D");
+  assert.deepEqual(events, []);
+});
+
+test("the right fifth tracks root tasks and live descendants, not review status", (t: TestContext): void => {
+  const { screen, rendered } = inputWindow(t);
+  const group = task("Publish");
+  const item = task("Worker", group.key);
+  item.agents.push({ name: "one", working: true });
+  screen.todos.update([group, item]);
+  const lines = rendered().split("\n");
+  assert.equal(lines[0]?.indexOf("│"), 58, lines.join("\n"));
+  assert.match(rendered(), /Publish/);
+  assert.match(rendered(), /1 sub 1 live/);
+  assert.doesNotMatch(rendered(), /Worker/);
+  item.agents = [{ name: "one", working: false }];
+  item.status = "in_progress";
+  screen.todos.update([group, item]);
+  assert.match(rendered(), /1 sub 0 live/);
+  screen.todos.update([{ ...group, status: "done" }, item]);
+  assert.doesNotMatch(rendered(), /Publish|Todo/);
 });

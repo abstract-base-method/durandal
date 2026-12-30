@@ -39,7 +39,7 @@ Approved tools run sequentially in request order, even with `Promise.all`. Earli
 
 ## Todo plans
 
-The model can call `todo` directly in every permission mode. Each conversation has its own plan, saved with the session. Planning never grants access to another tool.
+The model can call `todo` directly in every permission mode. Each conversation has its own plan, saved with the session. Planning never grants access to another tool. Use [`/todo` and `/subagents`](commands.md#tasks-and-agents) to inspect the plan and worker chats.
 
 For example, this `set` call creates a group with two independent tasks and a follow-up that depends on both:
 
@@ -143,11 +143,11 @@ The tool returns answers in request order. If the user cancels, it returns `{"ca
 
 ## Child agents
 
-Use the `action` argument of `subagent` to delegate work or exchange messages. A child uses its parent's model unless you specify a `model` from the same provider.
+Use the `action` argument of `subagent` to delegate work or exchange messages. Task workers use the same agent IDs, direct messages and broadcasts as other agents. Task groups in the terminal do not change message routing. A child uses its parent's model unless you specify a `model` from the same provider.
 
 | Action      | Additional arguments     | Result                                                                                     |
 | ----------- | ------------------------ | ------------------------------------------------------------------------------------------ |
-| `list`      | None                     | Return the caller's ID, active agents, provider, and available model IDs.                  |
+| `list`      | None                     | Return the caller's ID, active agents with assigned todo IDs, provider, and model IDs.     |
 | `spawn`     | `task`, optional `model` | Start a child and wait for its answer.                                                     |
 | `launch`    | `task`, optional `model` | Start a child and return its ID without waiting.                                           |
 | `wait`      | `to`                     | Return the answer from a child the caller launched.                                        |

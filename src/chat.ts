@@ -4,7 +4,7 @@ import type { Storage } from "@earendil-works/pi-durable";
 import { ChatConversation } from "./chat/conversation.ts";
 import type { Line } from "./chat/line.ts";
 import type { ChatOptions } from "./chat/options.ts";
-import type { AgentView, Chat } from "./chat/session.ts";
+import type { AgentView, Chat, TodoNode } from "./chat/session.ts";
 import type { SessionStore } from "./chat/session-store.ts";
 import { requestLabel } from "./chat/session-title.ts";
 import { TurnRunner } from "./chat/turn.ts";
@@ -82,12 +82,19 @@ export async function openChat(
         if (conversation.stream === listener) conversation.stream = undefined;
       };
     },
+    onTodosChanged(listener: () => void): () => void {
+      runtime.timeline.todosChanged = listener;
+      return (): void => {
+        if (runtime.timeline.todosChanged === listener) delete runtime.timeline.todosChanged;
+      };
+    },
     onToolsChanged(listener: () => void): () => void {
       runtime.timeline.changed = listener;
       return (): void => {
         if (runtime.timeline.changed === listener) delete runtime.timeline.changed;
       };
     },
+    todos: (): Promise<TodoNode[]> => conversation.todos(),
     agents: (selected: string): Promise<AgentView> => conversation.agents(selected),
     history: (): Promise<Line[]> => conversation.history(),
     requestTitle: (history: readonly Line[], signal: AbortSignal): Promise<string | undefined> =>

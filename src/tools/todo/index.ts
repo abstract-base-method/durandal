@@ -1,7 +1,8 @@
-import { defineDoc, type Tx } from "@earendil-works/pi-durable";
+import type { Tx } from "@earendil-works/pi-durable";
 import { bool, compile, obj, oneOf, opt, str, union } from "@earendil-works/pi-schema";
 import type { ToolExecutor } from "../core/index.ts";
 import { diagnostics, text } from "../use/invoke.ts";
+import { type Assignment, assignmentMemo, todoDocument } from "./document.ts";
 import { id, plan, status, type Task, tasks } from "./plan.ts";
 
 const model = str({ pattern: "\\S" });
@@ -22,23 +23,12 @@ const actions = compile(
   ]),
 );
 
-type Todos = { tasks: Task[] };
-const document = defineDoc<Todos>({
-  kind: "durandal.todo",
-  scope: "conversation",
-  version: 1,
-  history: "latest",
-  fork: "current",
-  initial: (): Todos => ({ tasks: [] }),
-  checkpointWhen: (): boolean => true,
-});
-
 const execute: ToolExecutor<typeof parameters, undefined> = async (request, _service, ctx, api) => {
   if (!actions.check(request))
     throw new Error(
       "Use list, set with tasks, update with id and status, or delegate with id and optional model and background flag.",
     );
-  const current = (await api.snapshot(document, api.conversationId, ctx))?.tasks ?? [];
+  const current = (await api.snapshot(todoDocument, api.conversationId, ctx))?.tasks ?? [];
   if (request.action === "list") return JSON.stringify(plan(current));
 
   async function save(items: Task[], delegate?: () => Promise<string>): Promise<string> {
@@ -48,7 +38,18 @@ const execute: ToolExecutor<typeof parameters, undefined> = async (request, _ser
       throw new Error("Shorten the todo plan to fit 48 KiB.");
     const result = await delegate?.();
     await api.commit(async (tx: Tx): Promise<void> => {
-      const state = await tx.doc(document, api.conversationId);
+      const state = await tx.doc(todoDocument, api.conversationId);
+      if (request.action === "set" && state.assignments) {
+        const previous = new Map(
+          current.map((task: Task): [string, string] => [task.id, task.task]),
+        );
+        const kept = new Set(
+          items
+            .filter((task: Task): boolean => previous.get(task.id) === task.task)
+            .map((task: Task): string => task.id),
+        );
+        state.assignments = state.assignments.filter(({ id }: Assignment): boolean => kept.has(id));
+      }
       state.tasks = items;
     }, ctx);
     return result ?? output;
@@ -67,6 +68,7 @@ const execute: ToolExecutor<typeof parameters, undefined> = async (request, _ser
   // Planning is always allowed, but delegation goes through the normal hooks,
   // model selection and permissions, never straight to agent transit.
   return save(updated, async (): Promise<string> => {
+    await api.memo(assignmentMemo, item.id, ctx);
     const result = await api.executeTool(
       "subagent",
       {

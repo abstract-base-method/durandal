@@ -56,6 +56,10 @@ export function submit(screen: Screen, actions: Actions, text: string): void {
       showSkills(): void {
         screen.picker = skillPicker(actions.skills, "picker");
       },
+      showTodos(): void {
+        screen.clearInput();
+        screen.todos.show();
+      },
       showAgents(): void {
         screen.showAgents(actions.agents, actions.warn);
       },

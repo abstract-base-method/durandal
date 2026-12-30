@@ -8,20 +8,27 @@ Type `/` at the start of a prompt, then type to filter. Use **↑** and **↓** 
 
 Brackets mark optional arguments. In a picker, press **Enter** to confirm or **Esc** to cancel.
 
-| Command               | Action                                                                                                           | During a turn? |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------- | -------------- |
-| `/login [query]`      | Connect a provider or subscription. Use the query to filter sign-in options.                                     | No             |
-| `/model [query]`      | Pick a model without losing chat history. Use the query to filter models.                                        | Yes            |
-| `/effort [level]`     | Pick a reasoning level or set it directly, e.g. `/effort high`. Levels vary by model.                            | Yes            |
-| `/permissions [mode]` | Pick a [tool access mode](hooks.md#configure-tool-access) or set it for this session, e.g. `/permissions ask`.   | Yes            |
-| `/theme [name]`       | Pick a [theme](setup.md#appearance) or set it directly, e.g. `/theme eldritch`. Changes apply immediately.       | Yes            |
-| `/goal <request>`     | Work until a reviewer confirms completion, reports a blocker, or reaches the turn's limits.                      | Yes            |
-| `/skill`, `/skills`   | Browse [Agent Skills](#agent-skills) or type `/skill <name> [request]` to ask for a specific one.                | Yes            |
-| `/agents`             | Browse the agent tree and read child chats. Press **←** to return to the main chat.                              | Yes            |
-| `/new`                | Start a new session. Keep the model and effort, restore launch permissions, and drop session grants and denials. | No             |
-| `/clear`              | Reset the active context. Keep the session name and permissions.                                                 | No             |
-| `/help`               | Show commands and shortcuts.                                                                                     | No             |
-| `/quit`, `/exit`      | Exit and print the resume command for a saved session.                                                           | No             |
+| Command                 | Action                                                                                                           | During a turn? |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------- | -------------- |
+| `/login [query]`        | Connect a provider or subscription. Use the query to filter sign-in options.                                     | No             |
+| `/model [query]`        | Pick a model without losing chat history. Use the query to filter models.                                        | Yes            |
+| `/effort [level]`       | Pick a reasoning level or set it directly, e.g. `/effort high`. Levels vary by model.                            | Yes            |
+| `/permissions [mode]`   | Pick a [tool access mode](hooks.md#configure-tool-access) or set it for this session, e.g. `/permissions ask`.   | Yes            |
+| `/theme [name]`         | Pick a [theme](setup.md#appearance) or set it directly, e.g. `/theme eldritch`. Changes apply immediately.       | Yes            |
+| `/goal <request>`       | Work until a reviewer confirms completion, reports a blocker, or reaches the turn's limits.                      | Yes            |
+| `/skill`, `/skills`     | Browse [Agent Skills](#agent-skills) or type `/skill <name> [request]` to ask for a specific one.                | Yes            |
+| `/agents`, `/subagents` | Browse agents and their chats, grouped by assigned tasks.                                                        | Yes            |
+| `/todo`                 | Browse the [task hierarchy](#tasks-and-agents), dependencies, and assigned agents.                               | Yes            |
+| `/new`                  | Start a new session. Keep the model and effort, restore launch permissions, and drop session grants and denials. | No             |
+| `/clear`                | Reset the active context. Keep the session name and permissions.                                                 | No             |
+| `/help`                 | Show commands and shortcuts.                                                                                     | No             |
+| `/quit`, `/exit`        | Exit and print the resume command for a saved session.                                                           | No             |
+
+### Tasks and agents
+
+When a [todo plan](tools.md#todo-plans) is active, the right fifth of the session shows its top-level tasks. Each row counts immediate children and live agents across the branch. A worker that finishes no longer counts as live, even while its work awaits review. The panel hides when work is complete or the terminal is narrower than 60 columns.
+
+Open `/todo` to browse the full tree, including nested plans made by task workers. Select a task to see its ID, blockers and assigned agents. Use `/subagents` (or `/agents`) to inspect their chats. Group rows show the owning agent's chat. Both views use **↑** for parent, **↓** for first child, **→** for next peer (wrapping), and **←** or **Esc** to return to the timeline.
 
 ### Agent Skills
 

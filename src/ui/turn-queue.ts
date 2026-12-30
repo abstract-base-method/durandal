@@ -1,6 +1,6 @@
 import type { TuiAltScreen } from "@earendil-works/pi-tui";
 import type { Line } from "../chat/line.ts";
-import { type Chat, DecisionModelError, type Prompt } from "../chat/session.ts";
+import { type Chat, DecisionModelError, type Prompt, type TodoNode } from "../chat/session.ts";
 import { setupHint } from "../chat/setup-hint.ts";
 import type { Screen } from "./screen.ts";
 import { style } from "./style.ts";
@@ -28,8 +28,10 @@ export async function createTurnQueue(
   const { transcript } = screen;
   const pending: Prompt[] = [];
   let history = await chat.history();
+  screen.todos.update(await chat.todos());
   let interrupted = false;
   let revision = 0;
+  let planRevision = 0;
   let shownSteers = 0;
   let titleRequest: AbortController | undefined;
   let summaryRequest: AbortController | undefined;
@@ -106,7 +108,10 @@ export async function createTurnQueue(
   async function run(work: Work): Promise<void> {
     interrupted = false;
     clearGoal();
-    if (work.kind === "new" || work.kind === "reset") titleRequest?.abort();
+    if (work.kind === "new" || work.kind === "reset") {
+      titleRequest?.abort();
+      planRevision++;
+    }
     let failed = false;
     const isPrompt = work.kind === "message" || work.kind === "goal";
     if (isPrompt) {
@@ -133,6 +138,7 @@ export async function createTurnQueue(
       if (screen.goal?.status === "active") clearGoal();
       const duration = Date.now() - started;
       history = await chat.history();
+      if (work.kind === "new" || work.kind === "reset") screen.todos.update(await chat.todos());
       screen.turn = undefined;
       screen.agents?.refresh();
       refresh();
@@ -156,6 +162,19 @@ export async function createTurnQueue(
     screen.commands.filter(screen.picker ? "" : editor.getText());
   }
 
+  const stopTodos = chat.onTodosChanged((): void => {
+    const request = ++planRevision;
+    chat
+      .todos()
+      .then((todos: TodoNode[]): void => {
+        if (closed || request !== planRevision) return;
+        screen.todos.update(todos);
+        screen.agents?.refresh();
+      })
+      .catch((error: unknown): void => {
+        if (!closed && request === planRevision) screen.warn(error);
+      });
+  });
   const stopHistory = chat.onToolsChanged((): void => {
     const { turn } = screen;
     if (!turn) return;
@@ -221,6 +240,7 @@ export async function createTurnQueue(
       clearGoal();
       titleRequest?.abort();
       revision++;
+      stopTodos();
       stopHistory();
       stopStream();
     },

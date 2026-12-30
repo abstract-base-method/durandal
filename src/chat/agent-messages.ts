@@ -11,6 +11,7 @@ import { createSyntheticInput } from "./synthetic-input.ts";
 export interface Member {
   conversation: Conversation;
   parent?: string;
+  todo?: string;
 }
 
 type Message = Extract<AgentRequest, { action: "direct" | "broadcast" }>;

@@ -78,11 +78,11 @@ test("a turn can launch more than sixteen agents in a single delegation chain", 
   assert.equal((await chat.agents("root")).nodes.length, depth + 1);
 });
 
-test("parallel peers keep running during questions and route direct and broadcast messages", {
-  timeout: 5000,
-}, async (t: TestContext): Promise<void> => {
+async function messagePeers(t: TestContext, mixed: boolean): Promise<void> {
   const { models, faux } = fauxModels();
-  const chat = await openChat(new MemoryStorage(), models, { permissions: { mode: "allow-all" } });
+  const chat = await openChat(new MemoryStorage(), models, {
+    permissions: { mode: "allow-all" },
+  });
   t.after((): Promise<void> => chat.close());
   const ready = Promise.withResolvers<void>();
   const delivered = Promise.withResolvers<void>();
@@ -122,10 +122,23 @@ test("parallel peers keep running during questions and route direct and broadcas
     }
     if (name === "go" && !tools)
       return fauxAssistantMessage(
-        ["B", "C", "A"].map(
-          (task: string): ReturnType<typeof fauxUse> =>
-            fauxUse("subagent", { action: "launch", task }),
-        ),
+        mixed
+          ? [
+              fauxUse("todo", {
+                action: "set",
+                tasks: [
+                  { id: "a", task: "A" },
+                  { id: "b", task: "B" },
+                ],
+              }),
+              fauxUse("todo", { action: "delegate", id: "b", background: true }),
+              fauxUse("subagent", { action: "launch", task: "C" }),
+              fauxUse("todo", { action: "delegate", id: "a", background: true }),
+            ]
+          : ["B", "C", "A"].map(
+              (task: string): ReturnType<typeof fauxUse> =>
+                fauxUse("subagent", { action: "launch", task }),
+            ),
         { stopReason: "toolUse" },
       );
     if (name === "A" && !tools) {
@@ -174,13 +187,29 @@ test("parallel peers keep running during questions and route direct and broadcas
     (line: Line): line is ToolLine => line.role === "tool" && line.agent === transit[0]?.from,
   );
   assert.equal(mirrored.length, 2);
+  if (mixed) {
+    const tasks = await chat.todos();
+    assert.equal(tasks[0]?.agents[0]?.name, transit[0]?.from);
+    assert.equal(tasks[1]?.agents[0]?.name, recipients.get("B"));
+  }
   const [direct, broadcast] = mirrored;
   assert.ok(direct?.group !== undefined);
   assert.equal(direct.group, broadcast?.group);
   const observer = await chat.agents(recipients.get("C") ?? "");
   assert.doesNotMatch(JSON.stringify(observer.lines), /private-value/);
   assert.match(JSON.stringify(observer.lines), /shared-value/);
-});
+}
+
+for (const mixed of [false, true]) {
+  const peers = mixed ? "task and classic" : "classic";
+  test(
+    `parallel ${peers} peers route direct and broadcast messages during questions`,
+    {
+      timeout: 5000,
+    },
+    (t: TestContext): Promise<void> => messagePeers(t, mixed),
+  );
+}
 
 test("parallel children respect the completion cap, reject unavailable models and expose running tools", {
   timeout: 5000,
