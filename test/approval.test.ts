@@ -5,11 +5,20 @@ import { requestApproval } from "../src/ui/approval.ts";
 import { escapeTerminalText } from "../src/ui/terminal-text.ts";
 import { VirtualTerminal } from "./virtual-terminal.ts";
 
-test("approval dialog defaults to denial and lets the user scope a session grant", async (t: TestContext): Promise<void> => {
+function setup(t: TestContext): { terminal: VirtualTerminal; tui: TuiAltScreen; frame(): string } {
   const terminal = new VirtualTerminal();
   const tui = new TuiAltScreen(terminal);
   tui.start();
   t.after((): void => tui.stop({ preserveScreen: true }));
+  function frame(): string {
+    tui.renderNow();
+    return tui.getScreenLines().map(stripTerminalSequences).join("\n");
+  }
+  return { terminal, tui, frame };
+}
+
+test("approval dialog defaults to denial and lets the user scope a session grant", async (t: TestContext): Promise<void> => {
+  const { terminal, tui, frame } = setup(t);
   const call = {
     type: "toolCall" as const,
     id: "call",
@@ -17,8 +26,7 @@ test("approval dialog defaults to denial and lets the user scope a session grant
     arguments: { path: "/tmp/example", content: "example" },
   };
   const first = requestApproval(tui, call);
-  tui.renderNow();
-  const screen = tui.getScreenLines().map(stripTerminalSequences).join("\n");
+  const screen = frame();
   assert.match(screen, /Allow write_file/);
   assert.match(screen, /\/tmp\/example/);
   assert.match(screen, /allow this time/);
@@ -38,8 +46,7 @@ test("approval dialog defaults to denial and lets the user scope a session grant
   const local = requestApproval(tui, call, undefined, "root", "/tmp");
   terminal.input("\x1b[A");
   terminal.input("\t");
-  tui.renderNow();
-  assert.match(tui.getScreenLines().map(stripTerminalSequences).join("\n"), /within \/tmp/);
+  assert.match(frame(), /within \/tmp/);
   terminal.input("\r");
   assert.equal(await local, "allow-from-base");
   const once = requestApproval(tui, call);
@@ -54,12 +61,8 @@ test("approval dialog defaults to denial and lets the user scope a session grant
   const pathless = requestApproval(tui, { ...call, name: "question", arguments: {} });
   terminal.input("\x1b[A");
   terminal.input("\t");
-  tui.renderNow();
-  assert.match(
-    tui.getScreenLines().map(stripTerminalSequences).join("\n"),
-    /Session scope.*all calls/,
-  );
-  assert.doesNotMatch(tui.getScreenLines().map(stripTerminalSequences).join("\n"), /Tab to change/);
+  assert.match(frame(), /Session scope.*all calls/);
+  assert.doesNotMatch(frame(), /Tab to change/);
   terminal.input("\r");
   assert.equal(await pathless, "session-tool");
   const transfer = requestApproval(tui, {
@@ -67,11 +70,7 @@ test("approval dialog defaults to denial and lets the user scope a session grant
     name: "copy_to_container",
     arguments: { path: "/tmp/note", container: "sandbox", target: "/note" },
   });
-  tui.renderNow();
-  assert.match(
-    tui.getScreenLines().map(stripTerminalSequences).join("\n"),
-    /Session scope.*all containers and paths/,
-  );
+  assert.match(frame(), /Session scope.*all containers and paths/);
   terminal.input("\u001b");
   assert.equal(await transfer, "deny");
   const controller = new AbortController();
@@ -88,10 +87,7 @@ test("approval labels and error text show controls, bidi and default-ignorable c
   );
   assert.equal(escapeTerminalText("first\nsecond", true), "first\nsecond");
   assert.equal(escapeTerminalText("a\u00a0\u0301\u2800"), "a\\u00a0\\u0301\\u2800");
-  const terminal = new VirtualTerminal();
-  const tui = new TuiAltScreen(terminal);
-  tui.start();
-  t.after((): void => tui.stop({ preserveScreen: true }));
+  const { terminal, tui, frame } = setup(t);
   const call = {
     type: "toolCall" as const,
     id: "call",
@@ -100,8 +96,7 @@ test("approval labels and error text show controls, bidi and default-ignorable c
   };
   const pending = requestApproval(tui, call, undefined, "agent\u200Bname", "/safe\u202Ebase");
   terminal.input("\t");
-  tui.renderNow();
-  const screen = tui.getScreenLines().map(stripTerminalSequences).join("\n");
+  const screen = frame();
   assert.match(screen, /write_file\\u202eevil/);
   assert.match(screen, /agent\\u200bname/);
   assert.match(screen, /fake/);
@@ -111,10 +106,7 @@ test("approval labels and error text show controls, bidi and default-ignorable c
 });
 
 test("external container execution offers only one-time approval and denial", async (t: TestContext): Promise<void> => {
-  const terminal = new VirtualTerminal();
-  const tui = new TuiAltScreen(terminal);
-  tui.start();
-  t.after((): void => tui.stop({ preserveScreen: true }));
+  const { terminal, tui, frame } = setup(t);
   const call = {
     type: "toolCall" as const,
     id: "call",
@@ -122,11 +114,27 @@ test("external container execution offers only one-time approval and denial", as
     arguments: { container: "external", command: "true" },
   };
   const pending = requestApproval(tui, call, undefined, "root", undefined, undefined, "once");
-  tui.renderNow();
-  const screen = tui.getScreenLines().map(stripTerminalSequences).join("\n");
+  const screen = frame();
   assert.doesNotMatch(screen, /session/i);
   assert.match(screen, /allow this time/);
   terminal.input("\x1b[A");
   terminal.input("\r");
   assert.equal(await pending, "once");
+});
+
+test("custom tool approval displays structured path arguments", async (t: TestContext): Promise<void> => {
+  const { terminal, tui, frame } = setup(t);
+  const call = {
+    type: "toolCall" as const,
+    id: "call",
+    name: "custom_tool",
+    arguments: { path: ["/tmp/private"], force: true },
+  };
+  const pending = requestApproval(tui, call);
+  const screen = frame();
+  assert.match(screen, /"path": \[/);
+  assert.match(screen, /"\/tmp\/private"/);
+  assert.match(screen, /"force": true/);
+  terminal.input("\r");
+  assert.equal(await pending, "deny");
 });

@@ -11,6 +11,7 @@ import {
   str,
   type ValidationError,
 } from "@earendil-works/pi-schema";
+import { intelligentSchema, mergeReview } from "../chat/review-config.ts";
 import { sessionNamePattern } from "../chat/session-store.ts";
 import type { TurnBudgetLimits } from "../chat/turn-budget.ts";
 import type { Palette } from "../ui/theme/palette.ts";
@@ -41,6 +42,7 @@ const turnBudget = obj({
 } satisfies Record<keyof TurnBudgetLimits, typeof budgetLimit>);
 
 const schema = obj({
+  intelligent: opt(intelligentSchema),
   decisionModel: opt(str({ pattern: "^\\S+$" })),
   model: opt(str({ pattern: "^[^/\\s]+/\\S+$" })),
   session: opt(str({ pattern: sessionNamePattern.source })),
@@ -59,7 +61,7 @@ export type Config = Omit<Static<typeof schema>, "themes"> & {
 };
 const validator = compile(schema);
 
-export function overlay(base: Config, value: unknown): Config {
+export function overlay(base: Config, value: unknown, project: boolean = false): Config {
   const result = validator.validate(value);
   if (!result.ok)
     throw new Error(
@@ -68,6 +70,13 @@ export function overlay(base: Config, value: unknown): Config {
   const { tools, themes: custom, ...settings } = result.value;
   const { tools: inherited, ...previous } = base;
   const merged = { ...previous, ...settings, themes: new Map(base.themes) };
+  if (settings.intelligent) {
+    if (project && (settings.intelligent.redaction || settings.intelligent.disclosure))
+      throw new Error(
+        "Project configuration cannot set intelligent.redaction or intelligent.disclosure.",
+      );
+    merged.intelligent = mergeReview(base.intelligent, settings.intelligent);
+  }
   if (settings.turnBudget) merged.turnBudget = { ...base.turnBudget, ...settings.turnBudget };
   if (settings.web) {
     validateWebConfig(settings.web);
@@ -83,9 +92,13 @@ export function overlay(base: Config, value: unknown): Config {
   for (const name of Object.keys(tools ?? {})) {
     if (!toolNames.has(name)) throw new Error(`Unknown tool: ${name}.`);
   }
-  if (merged.permissions === undefined || merged.permissions === "by-tool")
+  if (
+    merged.permissions === undefined ||
+    merged.permissions === "by-tool" ||
+    merged.permissions === "intelligent"
+  )
     return { ...merged, tools: { ...inherited, ...tools } };
-  if (tools) throw new Error('tools requires permissions = "by-tool".');
+  if (tools) throw new Error('tools requires permissions = "by-tool" or "intelligent".');
   // A change to a blanket policy discards earlier grants, even if a later layer switches back.
   return merged;
 }

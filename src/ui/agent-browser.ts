@@ -1,50 +1,34 @@
 import { type TuiAltScreen, truncateToWidth, VStack } from "@earendil-works/pi-tui";
-import type { AgentNode, AgentView, Chat } from "../chat/session.ts";
+import type { AgentView, Chat, TodoNode } from "../chat/session.ts";
+import { agentTree } from "./agent-tree.ts";
 import { style } from "./style.ts";
 import { Transcript } from "./transcript.ts";
-
-type Direction = "up" | "down" | "right";
-interface TreeRow {
-  name: string;
-  depth: number;
-  last: boolean;
-}
-
-// Iterative traversal keeps deep delegation chains independent of the JS call stack.
-function flatten(children: Map<string, string[]>): TreeRow[] {
-  const rows: TreeRow[] = [];
-  const pending: TreeRow[] = [{ name: "root", depth: 0, last: true }];
-  while (pending.length) {
-    const row = pending.pop();
-    if (!row) break;
-    rows.push(row);
-    const peers = children.get(row.name) ?? [];
-    for (let index = peers.length - 1; index >= 0; index--) {
-      const name = peers[index];
-      if (name) pending.push({ name, depth: row.depth + 1, last: index === peers.length - 1 });
-    }
-  }
-  return rows;
-}
+import { type Direction, Tree } from "./tree.ts";
 
 export class AgentBrowser {
   readonly transcript = new Transcript();
   readonly scroll = this.transcript.scroll;
   readonly layout: VStack;
   private readonly tui: TuiAltScreen;
+  private readonly todos: () => readonly TodoNode[];
   private readonly read: Chat["agents"];
   private readonly warn: (error: unknown) => void;
   private selected = "root";
   private view: AgentView | undefined;
-  private children = new Map<string, string[]>();
-  private rows: TreeRow[] = [];
+  private tree = new Tree([]);
   private loading = false;
   private again = false;
   private closed = false;
 
-  constructor(tui: TuiAltScreen, read: Chat["agents"], warn: (error: unknown) => void) {
+  constructor(
+    tui: TuiAltScreen,
+    read: Chat["agents"],
+    todos: () => readonly TodoNode[],
+    warn: (error: unknown) => void,
+  ) {
     this.tui = tui;
     this.read = read;
+    this.todos = todos;
     this.warn = warn;
     const tree = {
       render: (width: number): string[] => this.header(width, tui.terminal.rows),
@@ -74,21 +58,16 @@ export class AgentBrowser {
   private header(width: number, height: number): string[] {
     if (!this.view) return [style.dim(" Loading agents…")];
     const { model, running } = this.view;
-    const index = this.rows.findIndex((row: TreeRow): boolean => row.name === this.selected);
     const count = Math.max(1, Math.floor(height / 3));
-    const first = Math.max(0, Math.min(index - Math.floor(count / 2), this.rows.length - count));
-    const title =
-      style.tag(" Agents ") + style.brand("╱╱╱") + style.dim(`  ${index + 1}/${this.rows.length}`);
-    const lines = [title];
-    for (const { name, last, depth } of this.rows.slice(first, first + count)) {
-      const indent = "  ".repeat(Math.min(Math.max(0, depth - 1), Math.floor(width / 6)));
-      const branch = depth ? (last ? "└─ " : "├─ ") : "";
-      const label = `${indent}${branch}${name}`;
-      lines.push(style.choice(label, name === this.selected));
-    }
-    if (this.rows.length === 1) lines.push(style.dim("   No subagents yet"));
+    const { index, lines } = this.tree.window(this.selected, width, count);
+    lines.unshift(
+      style.tag(" Agents ") +
+        style.brand("╱╱╱") +
+        style.dim(`  ${index + 1}/${this.tree.rows.length}`),
+    );
+    if (this.tree.rows.length === 1) lines.push(style.dim("   No subagents yet"));
     lines.push(
-      style.bold(` ${this.selected}`) +
+      style.bold(` ${this.view.selected}`) +
         style.dim(` · ${style.clean(model ?? "No model")} · ${running ? "working" : "idle"}`),
       style.divider(width),
     );
@@ -96,15 +75,7 @@ export class AgentBrowser {
   }
 
   move(direction: Direction): void {
-    const node = this.view?.nodes.find((item: AgentNode): boolean => item.name === this.selected);
-    if (!node) return;
-    const peers = node.parent ? (this.children.get(node.parent) ?? []) : [];
-    const next =
-      direction === "up"
-        ? node.parent
-        : direction === "down"
-          ? this.children.get(node.name)?.[0]
-          : peers[(peers.indexOf(node.name) + 1) % peers.length];
+    const next = this.tree.move(this.selected, direction);
     if (!next || next === this.selected) return;
     this.selected = next;
     this.transcript.setHistory([]);
@@ -125,19 +96,14 @@ export class AgentBrowser {
     }
     this.loading = true;
     const requested = this.selected;
-    this.read(requested)
+    this.read(this.tree.nodes.get(requested)?.agent ?? requested)
       .then((view: AgentView): void => {
         if (this.closed || requested !== this.selected) return;
         this.view = view;
-        this.selected = view.selected;
-        this.children.clear();
-        for (const { name, parent } of view.nodes) {
-          if (!parent) continue;
-          const peers = this.children.get(parent) ?? [];
-          peers.push(name);
-          this.children.set(parent, peers);
-        }
-        this.rows = flatten(this.children);
+        this.tree = agentTree(view.nodes, this.todos());
+        const node = this.tree.nodes.get(requested);
+        this.selected =
+          node && (node.agent ?? node.name) === view.selected ? requested : view.selected;
         this.transcript.setHistory(view.lines);
         this.transcript.setPartial(view.partial);
         this.tui.requestRender();

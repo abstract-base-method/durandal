@@ -145,16 +145,16 @@ test("intelligent mode requires manual permission for container transfers", asyn
         reviews.push(context);
         const safe = { type: "bool", probability: 0.99 } as const;
         return {
-          security: reviews.length === 2 ? { type: "bool", probability: 0.1 } : safe,
-          stability: safe,
-          intent: safe,
+          authorization: reviews.length === 2 ? { type: "bool", probability: 0.1 } : safe,
+          containment: safe,
+          relevance: safe,
         };
       },
     ),
   );
   const chat = await openChat(new MemoryStorage(), models, {
     discoverTools: true,
-    permissions: parsePolicy("by-tool", ["copy_to_container=intelligent", "list_containers=allow"]),
+    permissions: parsePolicy("intelligent", ["copy_to_container=ask", "list_containers=allow"]),
   });
   t.after((): Promise<void> => chat.close());
   const prompts: string[] = [];

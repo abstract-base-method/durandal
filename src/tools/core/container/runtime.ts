@@ -20,6 +20,9 @@ export type ContainerCommand =
   | { action: "cp"; args: [source: string, destination: string] }
   | { action: "stop"; args: [container: string] };
 
+export type ContainerRunner = Pick<ContainerRuntime, "run">;
+export type ContainerInspector = Pick<ContainerRuntime, "identity" | "capture">;
+
 // Only the runtime is ever a host executable. Keep draining both pipes even
 // after the harness has reached its output limit.
 async function invoke(

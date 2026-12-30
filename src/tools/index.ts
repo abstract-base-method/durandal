@@ -30,6 +30,7 @@ import { search } from "./search.ts";
 import { searchDirectory } from "./search-directory/index.ts";
 import { stopContainer } from "./stop-container/index.ts";
 import { subagent, type Transit } from "./subagent/index.ts";
+import { todoTool } from "./todo/index.ts";
 import { use } from "./use/index.ts";
 import type { RunBatch } from "./use/invoke.ts";
 import { searchEndpoint } from "./web/config.ts";
@@ -45,12 +46,15 @@ import { writeContent } from "./write-content/index.ts";
 import { writeFile } from "./write-file/index.ts";
 
 export { SessionTimers } from "./clock/timers.ts";
+export { traversalDepth } from "./core/directory.ts";
 export { agentInstructions, filePaths, type InstructionFile } from "./core/index.ts";
 export type { AgentRequest, Transit } from "./subagent/index.ts";
+export { assignTodoAgent, todoDocument } from "./todo/document.ts";
+export { plan as todoPlan } from "./todo/plan.ts";
 export { validateWebConfig, type WebConfig, webSchema } from "./web/config.ts";
 export { WebPolicy } from "./web/domains.ts";
 export { cleanSearch } from "./web/search/container.ts";
-export type { ManagedSearchLaunch };
+export type { ManagedSearchLaunch, RunBatch };
 
 export interface ToolCatalog {
   readonly containers?: ContainerRuntime["instances"];
@@ -121,6 +125,7 @@ export function createTools({
 }
 
 interface OptionalTool<Service> {
+  parameters: Schema;
   name: string;
   register(service: Service): ToolRegistration;
 }
@@ -130,6 +135,7 @@ function optionalTool<Params extends Schema, Service>(
 ): OptionalTool<Service> {
   return {
     name: tool.name,
+    parameters: tool.parameters,
     register: (service: Service): ToolRegistration => registerTool(tool, service),
   };
 }
@@ -147,12 +153,17 @@ export function isContainerTool(name: string): boolean {
   return containerTools.some((tool: OptionalTool<ContainerRuntime>): boolean => tool.name === name);
 }
 
+// The planner is a fixed harness entry point, not a configurable tool.
+export const todo = registerTool(todoTool, undefined);
+
 // Configuration must recognize every tool, including those unavailable on this host.
-export const toolNames: ReadonlySet<string> = new Set(
-  [...createTools().registrations, ...containerTools, webSearch].map(
-    ({ name }: { name: string }): string => name,
-  ),
-);
+const schemas = new Map<string, object>();
+for (const tool of [...createTools().registrations, ...containerTools, webSearch])
+  schemas.set(tool.name, tool.parameters);
+export const toolNames: ReadonlySet<string> = new Set(schemas.keys());
+// Batch review also validates calls to the planner through use.
+schemas.set(todo.name, todo.parameters);
+export const toolSchemas: ReadonlyMap<string, object> = schemas;
 
 interface DiscoveryOptions extends WebToolOptions {
   enabled(name: string): boolean;
@@ -210,9 +221,10 @@ export function withDiscovery(
 ): readonly ToolRegistration[] {
   const nested: ToolRegistration[] = [];
   for (const tool of tools) {
-    if (isDiscoveryTool(tool.name)) throw new Error(`Reserved discovery tool name: ${tool.name}`);
+    if (tool.name === todo.name || isDiscoveryTool(tool.name))
+      throw new Error(`Reserved harness tool name: ${tool.name}`);
     if (tool.callers && !tool.callers.includes("tools")) continue;
     nested.push({ ...tool, callers: ["tools"] });
   }
-  return [search, list, use(batch), ...nested];
+  return [search, list, use(batch), todo, ...nested];
 }

@@ -46,6 +46,7 @@ export class Timeline {
 
   root?: Conversation;
   changed?: () => void;
+  todosChanged?: () => void;
 
   private async append(entry: EntryDraft, ids: ConversationId[]): Promise<void> {
     const root = this.root;
@@ -124,6 +125,7 @@ export class Timeline {
       ),
     };
     await this.append({ kind: toolEvent.kind, data }, [api.conversationId]);
+    if (call.name === "todo" && result) this.todosChanged?.();
     return undefined;
   }
 

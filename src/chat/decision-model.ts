@@ -36,7 +36,7 @@ export class DecisionModel implements DecisionSelection {
   private provider: string | undefined;
   private choices: Map<string, DecisionTarget> | undefined;
   private pending: Promise<void> | undefined;
-  private failure: DecisionModelError | undefined;
+
   prompt: DecisionSelection["prompt"];
 
   constructor(models: Models, enabled: () => boolean, configured?: string) {
@@ -47,7 +47,8 @@ export class DecisionModel implements DecisionSelection {
 
   get name(): string | undefined {
     if (!this.enabled() || !this.provider || !this.choices) return undefined;
-    return this.selected.get(this.provider);
+    const name = this.selected.get(this.provider);
+    return name && this.choices.has(name) ? name : undefined;
   }
 
   get source(): string | undefined {
@@ -57,6 +58,11 @@ export class DecisionModel implements DecisionSelection {
     return this.choices.values().next().value?.kind === "chatgpt"
       ? "ChatGPT subscription"
       : "OpenAI Decisions · API key";
+  }
+
+  async follow(provider: string): Promise<void> {
+    if (provider !== this.provider) await this.select(provider);
+    else if (this.prompt) await this.ensure();
   }
 
   async select(provider: string | undefined, signal?: AbortSignal): Promise<void> {
@@ -74,14 +80,12 @@ export class DecisionModel implements DecisionSelection {
       const choices = provider
         ? await availableDecisions(this.models, provider, signal)
         : new Map<string, DecisionTarget>();
-      if (provider !== this.provider) throw new Error("Provider changed.");
+      if (provider !== this.provider) return;
       this.choices = choices;
     } catch {
       signal?.throwIfAborted();
-      if (!this.enabled()) return;
-      throw this.fail(
-        `Cannot list decision models for ${provider}. Check your sign-in and connection or use --permissions ask.`,
-      );
+      if (provider !== this.provider) return;
+      this.choices = new Map();
     }
     this.validate();
   }
@@ -91,25 +95,16 @@ export class DecisionModel implements DecisionSelection {
   }
 
   validate(): void {
-    if (this.failure) throw this.failure;
     if (!this.enabled() || !this.choices) return;
     const provider = this.provider;
-    if (!provider || !this.choices.size) {
-      const source = provider ? ` from ${provider}` : "";
-      throw this.fail(
-        `Intelligent permissions require an available decision model${source}. Check provider access or use --permissions ask.`,
-      );
-    }
+    if (!provider || !this.choices.size) return;
     if (this.name && this.choices.has(this.name)) return;
     this.selected.delete(provider);
     if (this.configured !== undefined) {
       const name = this.choices.has(this.configured)
         ? this.configured
         : `${provider}/${this.configured}`;
-      if (!this.choices.has(name))
-        throw this.fail(
-          `Decision model ${this.configured} is unavailable for ${provider}. Choose from ${[...this.choices.keys()].join(", ")}.`,
-        );
+      if (!this.choices.has(name)) return;
       this.selected.set(provider, name);
     } else if (provider !== "openai" && provider !== "github-copilot") {
       const first = this.choices.keys().next().value;
@@ -135,11 +130,10 @@ export class DecisionModel implements DecisionSelection {
     if (!this.enabled() || this.name) return;
     const { provider, choices } = this;
     const source = this.source;
-    if (!provider || !choices || !this.prompt || !source)
-      throw this.fail("Select a decision model with --decision-model provider/id.");
+    if (!provider || !choices || !this.prompt || !source || this.configured) return;
     const name = await this.prompt([...choices.keys()], source);
     if (this.choices !== choices || !name || !choices.has(name))
-      throw this.fail("Intelligent permissions require a decision model selection.");
+      throw new DecisionModelError("Intelligent permissions require a decision model selection.");
     this.selected.set(provider, name);
   }
 
@@ -148,10 +142,5 @@ export class DecisionModel implements DecisionSelection {
     const target = this.name && this.choices?.get(this.name);
     if (!target) throw new DecisionModelError("No active decision model.");
     return target;
-  }
-
-  fail(message: string): DecisionModelError {
-    this.failure ??= new DecisionModelError(message);
-    return this.failure;
   }
 }

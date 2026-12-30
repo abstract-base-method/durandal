@@ -2,6 +2,7 @@ import type { Stats } from "node:fs";
 import { lstat, mkdir, opendir, realpath } from "node:fs/promises";
 import { dirname, join, parse, relative, resolve, sep } from "node:path";
 import type { Static } from "@earendil-works/pi-schema";
+import { sameInode } from "./file-identity.ts";
 import { Ignore } from "./ignore.ts";
 import type { directorySchema } from "./parameters.ts";
 import { checkRuntimePath } from "./runtime-path.ts";
@@ -41,22 +42,27 @@ function entryType(stat: Stats): DirectoryEntry["type"] {
   return "other";
 }
 
+export function traversalDepth(
+  recursive: boolean | undefined,
+  maxDepth: number | undefined,
+): number {
+  if (maxDepth !== undefined && maxDepth > MAX_DEPTH)
+    throw new Error(`Directory depth cannot exceed ${MAX_DEPTH}.`);
+  return (recursive ?? maxDepth !== undefined) ? (maxDepth ?? MAX_DEPTH) : 1;
+}
 class LocalDirectory implements Directory {
   readonly root: string;
   readonly depth: number;
 
   constructor({ path, maxDepth, recursive = maxDepth !== undefined }: Traversal) {
-    if (maxDepth !== undefined && maxDepth > MAX_DEPTH)
-      throw new Error(`Directory depth cannot exceed ${MAX_DEPTH}.`);
     this.root = path;
-    this.depth = recursive ? Math.min(maxDepth ?? MAX_DEPTH, MAX_DEPTH) : 1;
+    this.depth = traversalDepth(recursive, maxDepth);
   }
 
   async *entries(signal?: AbortSignal, kind: "all" | "files" = "all"): AsyncGenerator<string> {
     this.visited = 0;
     this.deadline = Date.now() + MAX_TRAVERSAL_MS;
-    const root = lstat(this.root);
-    const rootStat = await root;
+    const rootStat = await lstat(this.root);
     if (
       !rootStat.isDirectory() ||
       rootStat.isSymbolicLink() ||
@@ -100,12 +106,7 @@ class LocalDirectory implements Directory {
     if (this.visited + children.length > MAX_ENTRIES)
       throw new Error(`Directory traversal exceeds ${MAX_ENTRIES} entries.`);
     const after = await lstat(full);
-    if (
-      before.dev !== after.dev ||
-      before.ino !== after.ino ||
-      !after.isDirectory() ||
-      after.isSymbolicLink()
-    )
+    if (!sameInode(before, after) || !after.isDirectory() || after.isSymbolicLink())
       throw new Error("Directory changed during traversal.");
     this.visited += children.length;
     const ignored = await scope.enter(full, children, signal);

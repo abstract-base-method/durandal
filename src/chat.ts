@@ -4,7 +4,7 @@ import type { Storage } from "@earendil-works/pi-durable";
 import { ChatConversation } from "./chat/conversation.ts";
 import type { Line } from "./chat/line.ts";
 import type { ChatOptions } from "./chat/options.ts";
-import type { AgentView, Chat } from "./chat/session.ts";
+import type { AgentView, Chat, TodoNode } from "./chat/session.ts";
 import type { SessionStore } from "./chat/session-store.ts";
 import { requestLabel } from "./chat/session-title.ts";
 import { TurnRunner } from "./chat/turn.ts";
@@ -23,6 +23,16 @@ export async function openChat(
     if (!turns.running) await selection.apply(conversation.root);
   }
 
+  async function label(
+    source: Parameters<typeof requestLabel>[2],
+    signal: AbortSignal,
+  ): Promise<string | undefined> {
+    await selection.ready();
+    const model = selection.current?.model;
+    if (!model || !selection.name || signal.aborted) return;
+    return requestLabel(runtime.models, model, source, signal);
+  }
+
   return {
     get session(): string {
       return conversation.name;
@@ -34,9 +44,7 @@ export async function openChat(
     permissions: runtime.permissions,
     decisionSelection: runtime.decision,
     questions: runtime.questions,
-    get skills(): ReadonlyMap<string, string> {
-      return runtime.skills;
-    },
+    skills: runtime.skills,
     get catalog(): string[] {
       return selection.names;
     },
@@ -74,24 +82,25 @@ export async function openChat(
         if (conversation.stream === listener) conversation.stream = undefined;
       };
     },
+    onTodosChanged(listener: () => void): () => void {
+      runtime.timeline.todosChanged = listener;
+      return (): void => {
+        if (runtime.timeline.todosChanged === listener) delete runtime.timeline.todosChanged;
+      };
+    },
     onToolsChanged(listener: () => void): () => void {
       runtime.timeline.changed = listener;
       return (): void => {
         if (runtime.timeline.changed === listener) delete runtime.timeline.changed;
       };
     },
+    todos: (): Promise<TodoNode[]> => conversation.todos(),
     agents: (selected: string): Promise<AgentView> => conversation.agents(selected),
     history: (): Promise<Line[]> => conversation.history(),
-    async requestTitle(history: readonly Line[], signal: AbortSignal): Promise<string | undefined> {
-      const model = selection.current?.model;
-      if (!model || !selection.name) return;
-      return requestLabel(runtime.models, model, { kind: "session", history }, signal);
-    },
-    async requestGoalSummary(text: string, signal: AbortSignal): Promise<string | undefined> {
-      const model = selection.current?.model;
-      if (!model || !selection.name) return;
-      return requestLabel(runtime.models, model, { kind: "goal", text }, signal);
-    },
+    requestTitle: (history: readonly Line[], signal: AbortSignal): Promise<string | undefined> =>
+      label({ kind: "session", history }, signal),
+    requestGoalSummary: (text: string, signal: AbortSignal): Promise<string | undefined> =>
+      label({ kind: "goal", text }, signal),
     newSession: (): Promise<void> => turns.run({ kind: "new" }),
     async reset(name?: string): Promise<void> {
       if (turns.running) throw new Error("Cannot reset during a turn.");

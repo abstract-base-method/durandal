@@ -6,26 +6,22 @@ export const blanketModes = [
   "allow-all",
 ] as const;
 export const permissionModes = [...blanketModes, "by-tool"] as const;
-export const toolRules = [
-  "allow",
-  "allow-all",
-  "allow-from-base",
-  "deny",
-  "ask",
-  "intelligent",
-] as const;
+export const toolRules = ["allow", "allow-all", "allow-from-base", "deny", "ask"] as const;
 
 export type Rule = (typeof toolRules)[number];
 type ToolPolicy = {
+  overrides?: ReadonlyMap<string, Rule>;
   mode: "by-tool";
   rules: ReadonlyMap<string, Rule>;
   containerDefaults?: ReadonlySet<string>;
 };
-export type Policy = { mode: (typeof blanketModes)[number] } | ToolPolicy;
+export type Policy =
+  { mode: (typeof blanketModes)[number]; overrides?: ReadonlyMap<string, Rule> } | ToolPolicy;
 
 export function defaultPolicy(overrides: ReadonlyMap<string, Rule> = new Map()): ToolPolicy {
   return {
     mode: "by-tool",
+    overrides,
     containerDefaults: new Set(
       ["list_containers", "stop_container"].filter((name: string): boolean => !overrides.has(name)),
     ),
@@ -57,8 +53,13 @@ export function defaultPolicy(overrides: ReadonlyMap<string, Rule> = new Map()):
 }
 
 export function policyRule(policy: Policy, name: string, automatic: boolean = false): Rule {
+  // Reserved planner; delegated work is checked separately as subagent.
+  if (name === "todo") return "allow";
+  const override = policy.overrides?.get(name);
+  if (override === "deny") return "deny";
   switch (policy.mode) {
     case "intelligent":
+      return override ?? "ask";
     case "allow-all":
     case "allow-from-base":
     case "ask":

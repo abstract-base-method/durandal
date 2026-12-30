@@ -1,13 +1,8 @@
 import type { Models } from "@earendil-works/pi-ai/models";
 import { withClientIdentity } from "@earendil-works/pi-ai/utils/identity";
-import type {
-  HookRegistration,
-  JsonObject,
-  TaskId,
-  ToolRegistration,
-} from "@earendil-works/pi-durable";
+import type { HookRegistration, ToolRegistration } from "@earendil-works/pi-durable";
 import { CompletionStream } from "./completion-stream.ts";
-import { defaults, registerHooks, type ToolTimeline } from "./defaults.ts";
+import { registerHooks, type ToolServices, type ToolTimeline } from "./defaults.ts";
 import type { ChatHooks } from "./handlers.ts";
 import { Permissions } from "./permissions.ts";
 import type { Policy } from "./policy.ts";
@@ -15,7 +10,7 @@ import { ToolDispatch } from "./tool-dispatch.ts";
 import { ToolRounds } from "./tool-round.ts";
 
 export { promptHookMessages } from "./handlers.ts";
-export type { ReviewDecision } from "./permissions.ts";
+export type { PermissionDecision, PermissionReviewer, ReviewDecision } from "./permissions.ts";
 export { defaultPolicy, permissionModes, toolRules } from "./policy.ts";
 export type { ToolTimeline };
 
@@ -27,44 +22,23 @@ interface SessionHooks {
   wrap(tool: ToolRegistration): ToolRegistration;
 }
 
-interface HookOptions {
+interface HookOptions extends ToolServices {
   policy?: Policy;
   handlers?: ChatHooks;
-  timeline?: ToolTimeline;
   base?: string;
-  isDiscoveryTool(name: string): boolean;
-  approvalDetails?(name: string): JsonObject | undefined;
   instructionRead?(canonicalPath: string): boolean;
-  waitForTerminal(id: TaskId): Promise<void>;
 }
 
 export function createHooks(models: Models, options: HookOptions): SessionHooks {
-  const {
-    policy,
-    handlers = defaults,
-    timeline,
-    base,
-    isDiscoveryTool,
-    approvalDetails,
-    instructionRead,
-    waitForTerminal,
-  } = options;
+  const { policy, handlers = {}, base, instructionRead, waitForTerminal } = options;
   const permissions = new Permissions(policy, base, instructionRead);
   const { preCompletion } = handlers;
   const rounds = new ToolRounds(waitForTerminal);
   permissions.onApproval = rounds.approval;
   const { batch } = rounds;
-  const dispatch = new ToolDispatch(permissions, timeline, isDiscoveryTool, waitForTerminal);
+  const dispatch = new ToolDispatch(permissions, options);
   const wrap = (tool: ToolRegistration): ToolRegistration => dispatch.wrap(tool);
-  const registrations = registerHooks(
-    handlers,
-    permissions,
-    rounds,
-    dispatch,
-    timeline,
-    isDiscoveryTool,
-    approvalDetails,
-  );
+  const registrations = registerHooks(handlers, permissions, rounds, dispatch, options);
   if (!preCompletion) return { models, permissions, registrations, batch, wrap };
   const wrapped = withClientIdentity(models, {});
   wrapped.streamSimple = (...args: Parameters<Models["streamSimple"]>): CompletionStream =>

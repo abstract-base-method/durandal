@@ -19,6 +19,7 @@ export interface CommandContext {
   settings(kind: Setting, query: string): void;
   showSkills(): void;
   showAgents(): void;
+  showTodos(): void;
   showHelp(): void;
 }
 

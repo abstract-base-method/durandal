@@ -101,7 +101,7 @@ test("hooks edit the outgoing prompt, streamed answer, tool arguments and result
   ]);
 });
 
-test("session mode changes affect later calls and restore the original tool rules", async (t: TestContext): Promise<void> => {
+test("configured tool denials survive session mode changes", async (t: TestContext): Promise<void> => {
   const { models, faux } = fauxModels();
   let calls = 0;
   const echo = defineTool({
@@ -134,8 +134,8 @@ test("session mode changes affect later calls and restore the original tool rule
   }
   assert.throws((): void => chat.permissions.setMode("invalid"), /permissions/);
   assert.equal(chat.permissions.mode, "by-tool");
-  assert.equal(calls, 2);
-  assert.equal(prompts, 1);
+  assert.equal(calls, 0);
+  assert.equal(prompts, 0);
 });
 
 test("beforeToolAttempt observes more than 256 attempts in one turn", async (t: TestContext): Promise<void> => {

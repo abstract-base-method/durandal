@@ -43,6 +43,9 @@ function run(text: string, busy: boolean = false): string[] {
     showSkills(): void {
       events.push("skill");
     },
+    showTodos(): void {
+      events.push("todo");
+    },
     showAgents(): void {
       events.push("agents");
     },
@@ -79,6 +82,8 @@ test("dispatch checks exact names, turn availability and arguments before invoki
   ]);
   assert.deepEqual(run("/agents x", true), ["warn:/agents takes no arguments."]);
   assert.deepEqual(run("/agents", true), ["agents"]);
+  assert.deepEqual(run("/subagents", true), ["agents"]);
+  assert.deepEqual(run("/todo", true), ["todo"]);
 });
 
 test("/exit follows /quit restrictions and preserves the typed alias", (): void => {

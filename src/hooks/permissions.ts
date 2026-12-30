@@ -16,11 +16,25 @@ export type PermissionDecision =
       kind: "allow";
       arguments: JsonObject;
       trackLaunch?: () => () => void;
+      verify?: () => Promise<boolean>;
       pathsChanged(): Promise<boolean>;
       isCurrent(): boolean;
       basis: "policy" | "session" | "once" | "intelligent";
     };
-export type ReviewDecision = { kind: "ask" } | { kind: "allow"; isCurrent(): boolean };
+export type ReviewDecision =
+  | { kind: "ask"; reason?: string }
+  | { kind: "allow"; isCurrent(): boolean; verify?: () => Promise<boolean> };
+
+export interface PermissionReviewer {
+  review(
+    call: ToolHookCall,
+    api: HookApi,
+    ctx: Context,
+    details: JsonObject,
+    supplied: JsonObject,
+  ): Promise<ReviewDecision>;
+  checked(call: ToolHookCall, decision: PermissionDecision): void;
+}
 
 export class Permissions implements Approvals {
   private readonly base: string;
@@ -32,7 +46,7 @@ export class Permissions implements Approvals {
   containers?: Containers;
   prompt: Approvals["prompt"];
   onApproval?: (call: ToolHookCall, waiting: boolean) => void;
-  review?: (call: ToolHookCall, api: HookApi, ctx: Context) => Promise<ReviewDecision>;
+  reviewer?: PermissionReviewer;
   changed?: () => void;
   private readonly instructionRead: ((canonicalPath: string) => boolean) | undefined;
 
@@ -52,10 +66,7 @@ export class Permissions implements Approvals {
   }
 
   get usesDecisionModel(): boolean {
-    return (
-      this.policy.mode === "intelligent" ||
-      (this.policy.mode === "by-tool" && [...this.policy.rules.values()].includes("intelligent"))
-    );
+    return this.policy.mode === "intelligent";
   }
 
   get modes(): readonly Policy["mode"][] {
@@ -73,7 +84,10 @@ export class Permissions implements Approvals {
   setMode(mode: string): void {
     const selected = this.modes.find((value: Policy["mode"]): boolean => value === mode);
     if (!selected) throw new Error("Choose a mode from /permissions.");
-    const next = selected === "by-tool" ? this.initial : { mode: selected };
+    const overrides =
+      this.initial.overrides ?? (this.initial.mode === "by-tool" ? this.initial.rules : undefined);
+    const next =
+      selected === "by-tool" ? this.initial : { mode: selected, ...(overrides && { overrides }) };
     if (next !== this.policy) this.policyRevision += 1;
     this.policy = next;
     this.changed?.();
@@ -118,12 +132,11 @@ export class Permissions implements Approvals {
     const { path } = args;
     const transfer = name === "copy_to_container" || name === "extract_container_files";
     const target = await this.target(path, !transfer);
-    const decide = (): "allow" | "deny" | "ask" =>
+    const decide = (): ReturnType<SessionGrants["decide"]> =>
       this.grants.decide(name, target, policyRule(this.policy, name, access.automatic), instance);
-    const effectiveArguments = (): JsonObject =>
-      target.kind === "none" ? args : { ...args, path: target.path };
+    const effective = target.kind === "none" ? args : { ...args, path: target.path };
     const promptedArguments = (): JsonObject => {
-      const result = structuredClone(effectiveArguments());
+      const result = structuredClone(effective);
       const details = access.pinned ?? displayArguments;
       if (details) result["authorizationDetails"] = structuredClone(details);
       return result;
@@ -138,14 +151,14 @@ export class Permissions implements Approvals {
       kind: "allow",
       ...(trackLaunch && { trackLaunch }),
       pathsChanged,
-      arguments: { ...effectiveArguments(), ...access.pinned },
+      arguments: { ...effective, ...access.pinned },
       isCurrent: (): boolean =>
         this.policy === policySnapshot && this.policyRevision === revision && reviewIsCurrent(),
       basis,
     });
     // Do not let an alias discard an ignored component of the requested host path.
     if (
-      (name === "copy_to_container" || name === "extract_container_files") &&
+      transfer &&
       (typeof path !== "string" ||
         target.kind === "none" ||
         resolve(this.base, path) !== target.path)
@@ -160,13 +173,13 @@ export class Permissions implements Approvals {
       ctx.abortSignal?.throwIfAborted();
       const decision = decide();
       if (decision === "deny") return blocked;
-      if (decision === "allow")
-        return allowed(this.grants.explicitlyAllows(name, target, instance) ? "session" : "policy");
+      if (decision !== "ask") return allowed(decision);
       if (
         (name === "read_file" || name === "read_content") &&
         target.kind !== "none" &&
         typeof path === "string" &&
         resolve(this.base, path) === target.path &&
+        !this.usesDecisionModel &&
         this.instructionRead?.(target.path)
       )
         return allowed("policy");
@@ -181,21 +194,26 @@ export class Permissions implements Approvals {
     try {
       const policy = this.policy;
       const revision = this.policyRevision;
-      if (policyRule(policy, name) === "intelligent" && this.review) {
-        const review = await this.review(
-          { ...call, arguments: structuredClone(effectiveArguments()) },
+      let reason: string | undefined;
+      if (policy.mode === "intelligent" && this.reviewer) {
+        const review = await this.reviewer.review(
+          { ...call, arguments: structuredClone(effective) },
           api,
           ctx,
+          {
+            ...displayArguments,
+            ...access.pinned,
+            ...(access.owned !== undefined && { externalContainer: !access.owned }),
+          },
+          args,
         );
+        reason = review.kind === "ask" ? review.reason : "Review became stale";
         ctx.abortSignal?.throwIfAborted();
         if (await pathsChanged()) return blocked;
         ctx.abortSignal?.throwIfAborted();
         const decision = decide();
         if (decision === "deny") return blocked;
-        if (decision === "allow")
-          return allowed(
-            this.grants.explicitlyAllows(name, target, instance) ? "session" : "policy",
-          );
+        if (decision !== "ask") return allowed(decision);
         // A verdict applies only to this call under the policy that requested it.
         if (
           review.kind === "allow" &&
@@ -203,17 +221,24 @@ export class Permissions implements Approvals {
           this.policy === policy &&
           this.policyRevision === revision
         )
-          return allowed("intelligent", policy, revision, review.isCurrent);
+          return {
+            ...allowed("intelligent", policy, revision, review.isCurrent),
+            ...(review.verify && { verify: review.verify }),
+          };
       }
       const choice = await this.waitForApproval(
         call,
         async (): Promise<Approval | undefined> =>
           this.prompt?.(
-            { ...call, arguments: promptedArguments() },
+            {
+              ...call,
+              arguments: promptedArguments(),
+            },
             ctx.abortSignal,
             api.conversationId,
             target.kind === "local" && target.pathGrants ? this.base : undefined,
             scope,
+            reason,
           ),
       );
       ctx.abortSignal?.throwIfAborted();

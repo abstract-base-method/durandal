@@ -1,6 +1,7 @@
 import { join } from "node:path";
-import { createHooks, promptHookMessages, type ReviewDecision } from "@durandal/hooks";
+import { createHooks, promptHookMessages } from "@durandal/hooks";
 import type { Approvals } from "@durandal/hooks/approvals";
+import type { PromptHook } from "@durandal/hooks/handlers";
 import {
   createTools,
   discoverTools,
@@ -8,11 +9,13 @@ import {
   isDiscoveryTool,
   SessionTimers,
   type Transit,
+  todo,
   WebPolicy,
   withDiscovery,
 } from "@durandal/tools";
 import type { Questions } from "@durandal/tools/questions";
 import { type Context, BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
+import { copyJson } from "@earendil-works/chord/json";
 import type { Models } from "@earendil-works/pi-ai/models";
 import {
   CompactionTask,
@@ -21,22 +24,21 @@ import {
   createRegistry,
   defineExtension,
   Harness,
-  type HookApi,
   type JsonObject,
   type Storage,
   type TaskId,
-  type ToolHookCall,
   type ToolRegistration,
+  type Tx,
 } from "@earendil-works/pi-durable";
+import { agentId } from "./agent-id.ts";
 import { agentTask } from "./agent-task.ts";
 import { Agents } from "./agents.ts";
 import { limitCompletions } from "./completion-limit.ts";
 import { DecisionModel } from "./decision-model.ts";
-import { IntentLedger } from "./intent-ledger.ts";
+import { answerEvent, IntentLedger } from "./intent-ledger.ts";
 import { createModelGateway } from "./model-gateway.ts";
 import type { ChatOptions } from "./options.ts";
-import { eligibleForIntelligentReview } from "./permission-eligibility.ts";
-import { reviewPermission } from "./permission-review.ts";
+import { createReviewer } from "./permission-reviewer.ts";
 import { ProjectInstructions } from "./project-instructions.ts";
 import { removeHistoricalPromptGuidance, sanitizePromptGuidance } from "./prompt-sections.ts";
 import { projectPromptProvenance } from "./provenance.ts";
@@ -85,11 +87,7 @@ export async function createRuntime(
   });
   await projectInstructions.launch(options.signal);
   const skills = skillCatalog(options.tools ? [] : await discoverSkills(base, options.signal));
-  const prePrompt: NonNullable<NonNullable<ChatOptions["hooks"]>["prePrompt"]> = async (
-    request,
-    api,
-    context,
-  ) => {
+  const prePrompt: PromptHook = async (request, api, context) => {
     if (!api || request.purpose.kind !== "generation")
       throw new Error("Missing generation context.");
     const projected = await projectPromptProvenance(request.messages, api, context);
@@ -131,40 +129,34 @@ export async function createRuntime(
     (): boolean => permissions.usesDecisionModel,
     options.decisionModel,
   );
-  permissions.review = async (
-    call: ToolHookCall,
-    api: HookApi,
-    context: Context,
-  ): Promise<ReviewDecision> => {
-    if (!eligibleForIntelligentReview(call, base, options.tools === undefined))
-      return { kind: "ask" };
-    const { root } = timeline;
-    if (!root) throw new Error("No active session.");
+  const reviewer = createReviewer({
+    options,
+    base,
+    batch,
+    decision,
+    intent,
+    timeline,
+    projectInstructions,
+    skills,
+  });
+  permissions.reviewer = reviewer;
+  const timers = new SessionTimers();
+  const answered: NonNullable<Questions["answered"]> = async (items, answers, id) => {
+    const root = timeline.root;
+    if (!root) throw new Error("No active session");
+    intent.queue();
     try {
-      const snapshot = await intent.snapshot(root, api, context);
-      if (!snapshot?.isCurrent()) return { kind: "ask" };
-      return await reviewPermission(
-        await decision.require(),
-        root,
-        base,
-        call,
-        api,
-        context,
-        snapshot,
-      );
-    } catch {
-      context.abortSignal?.throwIfAborted();
-      if (!permissions.usesDecisionModel) return { kind: "ask" };
-      const failure = decision.fail(
-        `Intelligent permissions could not use decision model ${decision.name}. Check provider access or use --permissions ask.`,
-      );
-      // Pi converts a thrown hook error to a tool result. Stop the whole run instead.
-      void root.abort(ctx, { background: true }).catch((): void => {});
-      throw failure;
+      const data = { agent: agentId(id), questions: copyJson(items), answers: copyJson(answers) };
+      await root.commit(async (tx: Tx): Promise<void> => {
+        await tx.appendEntry(answerEvent, root.id, { data });
+      }, ctx);
+      intent.admitted();
+    } catch (error: unknown) {
+      intent.failedAdmission();
+      throw error;
     }
   };
-  const timers = new SessionTimers();
-  const questions: Questions = { prompt: undefined };
+  const questions: Questions = { prompt: undefined, answered };
   let agents: Agents | undefined;
   const transit: Transit = async (...args) => {
     if (!agents) throw new Error("No active session.");
@@ -209,10 +201,10 @@ export async function createRuntime(
         name: "durandal",
         tools:
           permissions.mode === "deny-all"
-            ? []
+            ? [wrap(todo)]
             : withDiscovery(
                 tools.filter((tool: ToolRegistration): boolean => enabled(tool.name)),
-                batch,
+                reviewer.batch,
               ).map(wrap),
         tasks: [agentTask],
         sections: [projectInstructions.section],

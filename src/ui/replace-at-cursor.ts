@@ -1,10 +1,12 @@
 import type { Editor } from "@earendil-works/pi-tui";
 
+export type Editable = Pick<Editor, "handleInput" | "insertTextAtCursor">;
+
 const graphemes = new Intl.Segmenter();
 
 // Use editor operations to keep the caret, paste markers and surrounding draft in place.
 export function replaceAtCursor(
-  editor: Editor,
+  editor: Editable,
   prefix: string,
   suffix: string,
   text: string,

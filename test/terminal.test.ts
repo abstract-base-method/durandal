@@ -428,7 +428,7 @@ test("login selects a new model, completes a reviewed goal and resets the chat",
   ]);
 });
 
-test("intelligent mode shows the decision model, hides it on mode changes and exits on provider failure", {
+test("intelligent mode shows the decision model, hides it on mode changes and prompts on provider failure", {
   timeout: 5000,
 }, async (t: TestContext): Promise<void> => {
   const faux = fauxProvider({
@@ -439,7 +439,7 @@ test("intelligent mode shows the decision model, hides it on mode changes and ex
   const provider = withClassifier(faux, async (): Promise<never> => {
     throw new Error("unavailable");
   });
-  const { frame, submit, running } = await startTerminal(t, provider, "local/chat");
+  const { frame, submit, terminal } = await startTerminal(t, provider, "local/chat");
   assert.doesNotMatch(frame(), /Decision model/);
   submit("/permissions intelligent");
   assert.match(frame(), /intelligent.*local\/chat.*\n.*Decision model · local\/decision/);
@@ -450,16 +450,18 @@ test("intelligent mode shows the decision model, hides it on mode changes and ex
     fauxAssistantMessage(fauxUse("read_file", { path: "note" }), { stopReason: "toolUse" }),
   ]);
   submit("read note");
-  await assert.rejects(running, /could not use decision model local\/decision/);
+  await t.waitFor((): void => assert.match(frame(), /allow this time/));
+  terminal.input("\x1b");
 });
 
-test("enabling intelligent permissions without a classifier exits the terminal", {
+test("enabling intelligent permissions without a classifier keeps manual approval available", {
   timeout: 5000,
 }, async (t: TestContext): Promise<void> => {
   const faux = fauxProvider({ provider: "local", models: [{ id: "chat" }] });
-  const { submit, running } = await startTerminal(t, faux.provider, "local/chat");
+  const { submit, chat } = await startTerminal(t, faux.provider, "local/chat");
   submit("/permissions intelligent");
-  await assert.rejects(running, /decision model from local/);
+  assert.equal(chat.permissions.mode, "intelligent");
+  assert.equal(chat.decisionModel, undefined);
 });
 
 test("Copilot decision picker confirms a model even with one option and exits on cancellation", {

@@ -20,6 +20,8 @@ export interface ToolModule<Params extends Schema, Service> {
   ) => Promise<string>;
 }
 
+export type ToolExecutor<Params extends Schema, Service> = ToolModule<Params, Service>["execute"];
+
 export function registerTool<Params extends Schema, Service>(
   tool: ToolModule<Params, Service>,
   service: Service,

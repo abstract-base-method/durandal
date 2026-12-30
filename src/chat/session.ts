@@ -1,4 +1,5 @@
 import type { Approvals } from "@durandal/hooks/approvals";
+import type { todoPlan } from "@durandal/tools";
 import type { Questions } from "@durandal/tools/questions";
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import type { Line } from "./line.ts";
@@ -12,6 +13,13 @@ export interface DecisionSelection {
 }
 
 export type Prompt = { kind: "message" | "goal"; text: string };
+
+export interface TodoNode extends Omit<ReturnType<typeof todoPlan>["tasks"][number], "parent"> {
+  key: string;
+  parent: string | undefined;
+  owner: string;
+  agents: { name: string; working: boolean }[];
+}
 
 export interface AgentNode {
   name: string;
@@ -30,6 +38,8 @@ export interface AgentView {
 export interface Chat {
   readonly session: string;
   readonly savedSession: string | undefined;
+  todos(): Promise<TodoNode[]>;
+  onTodosChanged(update: () => void): () => void;
   agents(selected: string): Promise<AgentView>;
   readonly questions: Questions;
   readonly permissions: Approvals;

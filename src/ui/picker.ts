@@ -1,6 +1,7 @@
 import type { Policy } from "@durandal/hooks/policy";
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import type { Setting } from "../commands/index.ts";
+import { Selection } from "./selection.ts";
 import { style } from "./style.ts";
 
 const { bold, dim, clean } = style;
@@ -17,9 +18,9 @@ const effort: Readonly<Record<string, string>> = {
 
 const permissions: Readonly<Record<string, string>> = {
   ask: "Ask before using tools",
-  intelligent: "Approve low-risk calls. Requires a decision model",
+  intelligent: "Review calls in context and ask when uncertain",
   "allow-from-base": "Allow local paths and ask otherwise",
-  "deny-all": "Block every tool call",
+  "deny-all": "Block all tools except todo planning",
   "allow-all": "Allow all tools, including writes anywhere",
   "by-tool": "Restore configured tool rules",
 } satisfies Record<Policy["mode"], string>;
@@ -34,8 +35,7 @@ type Options = (
 };
 
 export class Picker {
-  private matches: string[] = [];
-  private index = 0;
+  private readonly matches = new Selection<string>();
   readonly options: Options;
 
   constructor(options: Options) {
@@ -44,21 +44,19 @@ export class Picker {
   }
 
   get selected(): string | undefined {
-    return this.matches[this.index];
+    return this.matches.selected;
   }
 
   filter(text: string): void {
     const terms = text.toLowerCase().split(/\s+/);
-    this.matches = this.options.values.filter((name: string): boolean =>
+    const values = this.options.values.filter((name: string): boolean =>
       terms.every((term: string): boolean => name.toLowerCase().includes(term)),
     );
-    this.index =
-      !text && this.options.current ? Math.max(0, this.matches.indexOf(this.options.current)) : 0;
+    this.matches.replace(values, text ? undefined : this.options.current);
   }
 
   move(direction: 1 | -1): void {
-    const count = this.matches.length;
-    if (count) this.index = (this.index + count + direction) % count;
+    this.matches.move(direction);
   }
 
   private hint(busy: boolean): string {
@@ -89,11 +87,9 @@ export class Picker {
   render(limit: number, busy: boolean): string[] {
     const { kind, current } = this.options;
     const count = Math.max(1, Math.min(7, limit - 1));
-    const first = Math.max(0, this.index - count + 1);
-    const rows = this.matches.slice(first, first + count).map((name: string, i: number): string => {
+    const rows = this.matches.render(count, (name: string, selected: boolean): string => {
       const description = this.description(name);
       const label = clean(name) + (name === current ? " ✓" : "");
-      const selected = i + first === this.index;
       if (!description) return style.choice(label, selected);
       const column = kind === "effort" ? 11 : 19;
       return (

@@ -1,7 +1,7 @@
 import type { Editor } from "@earendil-works/pi-tui";
 import type { Chat } from "../chat/session.ts";
 import { Picker } from "./picker.ts";
-import { replaceAtCursor } from "./replace-at-cursor.ts";
+import { type Editable, replaceAtCursor } from "./replace-at-cursor.ts";
 
 export function skillPicker(skills: Chat["skills"], mode: "inline" | "picker"): Picker {
   return new Picker({
@@ -20,7 +20,7 @@ export interface SkillCompletion {
 }
 
 export function skillCompletion(
-  editor: Editor,
+  editor: Editable & Pick<Editor, "getCursor" | "getLines">,
   skills: Chat["skills"],
 ): SkillCompletion | undefined {
   if (!skills.size) return;

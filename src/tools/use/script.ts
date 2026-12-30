@@ -48,6 +48,8 @@ export async function runScript(
     : controller.signal;
   const callContext = withAbortSignal(signal, ctx);
   let outstanding = 0;
+  let delivered = false;
+  const submitted: CodemodeHostCall[] = [];
   const failure = Promise.withResolvers<never>();
   const deadline = new ScriptDeadline(controller);
   try {
@@ -68,12 +70,14 @@ export async function runScript(
           });
           return;
         }
+        submitted.push(call);
         pending.push(async (): Promise<void> => {
           if (!accepting || run.finished) return;
           outstanding++;
           deadline.startCall(call.id, call.name);
           try {
             const outcome = await answer(call, api, callContext);
+            delivered = true;
             if (accepting && !run.finished) run.deliver(call.id, Date.now(), call.id, outcome);
           } finally {
             deadline.finishCall(call.id);
@@ -87,9 +91,10 @@ export async function runScript(
         deadline.idle(sequence);
         if (!pending.length) return;
         const calls = pending.splice(0);
+        const evidence = { code, calls: submitted.splice(0), local: delivered };
         tail = tail
           .then(async (): Promise<void> => {
-            if (!run.finished) await batch(api.taskId, calls, deadline.approval);
+            if (!run.finished) await batch(api.taskId, calls, deadline.approval, evidence);
           })
           .catch(failure.reject);
       },

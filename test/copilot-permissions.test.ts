@@ -31,7 +31,14 @@ test("Copilot offers only eligible classifiers and executes with the selected cl
       model: model.id,
       timestamp: Date.now(),
       stopReason: "stop",
-      answers: { security: safe, stability: safe, intent: safe },
+      answers: {
+        authorization: safe,
+        relevance: safe,
+        proportionality: safe,
+        containment: safe,
+        recoverability: safe,
+        constraints: safe,
+      },
     };
   };
   models.setProvider({ ...provider, streamSimple: faux.provider.streamSimple, classify });
@@ -57,10 +64,13 @@ test("Copilot offers only eligible classifiers and executes with the selected cl
       }),
     );
     if (!ids.length) {
-      await assert.rejects(
-        openChat(new SessionStore(`test-${ids.length}`, project), models, options),
-        /decision model from github-copilot/,
+      const unavailable = await openChat(
+        new SessionStore(`test-${ids.length}`, project),
+        models,
+        options,
       );
+      assert.equal(unavailable.decisionModel, undefined);
+      await unavailable.close();
       continue;
     }
     const chat = await openChat(new SessionStore(`test-${ids.length}`, project), models, options);

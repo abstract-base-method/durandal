@@ -1,4 +1,5 @@
 import { realpath } from "node:fs/promises";
+import { todoDocument } from "@durandal/tools";
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import { contentText } from "@earendil-works/pi-ai";
 import type { Models } from "@earendil-works/pi-ai/models";
@@ -8,6 +9,7 @@ import {
   MemoryStorage,
   ROOT_CONVERSATION_ID,
   type Storage,
+  type Tx,
   type WatchCall,
   type WatchHandle,
 } from "@earendil-works/pi-durable";
@@ -18,8 +20,9 @@ import { annotation, instructions, recordInstructions } from "./instructions.ts"
 import type { Line } from "./line.ts";
 import { ModelSelection } from "./model-selection.ts";
 import type { ChatOptions } from "./options.ts";
-import type { AgentView } from "./session.ts";
+import type { AgentView, TodoNode } from "./session.ts";
 import { generateSessionName, SessionStore } from "./session-store.ts";
+import { readTodos } from "./todos.ts";
 
 type WatchedSession = ActiveSession & { live: WatchHandle<Readonly<LiveState>> };
 
@@ -123,6 +126,10 @@ export class ChatConversation {
     return launch.text ? [annotation(launch, ROOT_CONVERSATION_ID)] : [];
   }
 
+  async todos(): Promise<TodoNode[]> {
+    return this.session ? readTodos(this.session) : [];
+  }
+
   async agents(selected: string): Promise<AgentView> {
     if (this.session) return readAgents(this.session.harness, selected);
     return {
@@ -139,6 +146,9 @@ export class ChatConversation {
     const { root } = this;
     if (!root) return;
     await root.reset(undefined, ctx);
+    await root.commit(async (tx: Tx): Promise<void> => {
+      await tx.retireDoc(todoDocument, root.id);
+    }, ctx);
     await recordInstructions(root, [this.runtime.timeline.launch], "reset");
   }
 

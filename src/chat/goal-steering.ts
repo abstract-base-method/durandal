@@ -24,11 +24,16 @@ export function goalInput(text: string, goal: GoalInput): InputSubmissionDraft {
   };
 }
 
+interface Admissions {
+  admitted(): void;
+  failedAdmission(): void;
+}
+
 // Only steer a live worker. Input during setup or a review waits for the next
 // worker, never starts an independent run or goes to the reviewer instead.
 export class GoalSteering {
   private readonly goal: string;
-  private readonly reconcile: { admitted(): void; failed(): void };
+  private readonly intent: Admissions;
   private readonly pending: string[] = [];
   private readonly admitted: Submission[] = [];
   private readonly steering: string[] = [];
@@ -37,12 +42,12 @@ export class GoalSteering {
   private worker: Conversation | undefined;
   private sending = Promise.resolve();
 
-  constructor(goal: string, reconcile: { admitted(): void; failed(): void }) {
+  constructor(goal: string, intent: Admissions) {
     if (goal.length > goalReviewLimits.characters)
       throw new Error("The goal is too long to review in full.");
     this.goal = goal;
     this.characters = goal.length;
-    this.reconcile = reconcile;
+    this.intent = intent;
   }
 
   push(text: string): void {
@@ -89,7 +94,7 @@ export class GoalSteering {
           );
           this.admitted.push(submission);
           this.pending.shift();
-          this.reconcile.admitted();
+          this.intent.admitted();
         } catch (error) {
           if (error instanceof ConversationIdle) return;
           throw error;
@@ -105,7 +110,7 @@ export class GoalSteering {
     try {
       await this.sending;
     } catch (error: unknown) {
-      this.reconcile.failed();
+      this.intent.failedAdmission();
       throw error;
     }
     // A late steer can settle separately. Check its outcome before reviewing,
@@ -114,7 +119,7 @@ export class GoalSteering {
     for (const submission of this.admitted.splice(0)) {
       if ((await submission.status(ctx)).status === "queued") await submission.abort(ctx);
       const answer = await submission.wait(ctx);
-      if (answer.status === "unanswered") this.reconcile.failed();
+      if (answer.status === "unanswered") this.intent.failedAdmission();
       if (outcome.status === "done") outcome = answer;
     }
     return outcome;

@@ -79,7 +79,7 @@ test("provider errors are surfaced without ending the conversation", async (t: T
   assert.equal((await chat.history()).at(-1)?.text, "Recovered");
 });
 
-test("chat streams only visible text and offers only discovery tools even with containers", async (t: TestContext): Promise<void> => {
+test("chat streams only visible text and offers only discovery tools and the planner even with containers", async (t: TestContext): Promise<void> => {
   const runtime = await containerFixture(t);
   await runtime.install("docker");
   const { models, faux, name } = setup(60);
@@ -103,7 +103,7 @@ test("chat streams only visible text and offers only discovery tools even with c
   });
   await chat.send("Hello");
   unsubscribe();
-  assert.deepEqual(tools.sort(), ["list", "search", "use"]);
+  assert.deepEqual(tools.sort(), ["list", "search", "todo", "use"]);
   assert.ok(snapshots.some((s: string): boolean => s.length > 0 && s.length < answer.length));
   assert.ok(snapshots.every((s: string): boolean => answer.startsWith(s)));
   assert.deepEqual(await chat.history(), [

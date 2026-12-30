@@ -1,5 +1,5 @@
-import { type TuiAltScreen, truncateToWidth, VStack } from "@earendil-works/pi-tui";
-import type { Chat, Prompt } from "../chat/session.ts";
+import { HStack, type TuiAltScreen, truncateToWidth, VStack } from "@earendil-works/pi-tui";
+import type { Chat, Prompt, TodoNode } from "../chat/session.ts";
 import type { Setting } from "../commands/index.ts";
 import { AgentBrowser } from "./agent-browser.ts";
 import { Commands } from "./commands.ts";
@@ -10,12 +10,14 @@ import { Picker } from "./picker.ts";
 import type { SkillCompletion } from "./skill-completion.ts";
 import { statusRows } from "./status.ts";
 import { style } from "./style.ts";
+import { TodoPanel } from "./todo-panel.ts";
 import { Transcript } from "./transcript.ts";
 import { workspace } from "./workspace.ts";
 
 export class Screen {
   agents: AgentBrowser | undefined;
-  private readonly layout: VStack;
+  private readonly layout: HStack;
+  readonly todos: TodoPanel;
   private readonly tui: TuiAltScreen;
   readonly commands = new Commands();
   readonly transcript = new Transcript();
@@ -78,16 +80,22 @@ export class Screen {
         this.renderComposer(width, tui.terminal.rows, tui.hasOverlay()),
       invalidate: (): void => this.composer.editor.invalidate(),
     };
-    this.layout = new VStack([
+    const sessionView = new VStack([
       {
         component: header,
         basis: "auto",
-        visible: ({ height }: { height: number }): boolean => height >= 10,
+        visible: ({ height }: { height: number }): boolean =>
+          height >= 10 && (!this.help || height >= 22),
       },
       { component: this.scroll, basis: 0, grow: 1, minSize: 1 },
       { component: start, basis: "auto", visible: showWorkspace },
       { component: spacer, basis: 0, grow: 2, visible: showWorkspace },
       { component: composer, basis: "auto", shrink: 1, minSize: 1 },
+    ]);
+    this.todos = new TodoPanel(tui);
+    this.layout = new HStack([
+      { component: sessionView, basis: 0, grow: 1 },
+      { component: this.todos, basis: "auto", visible: this.todos.visible },
     ]);
     tui.setLayoutRoot(this.layout);
     tui.setFocus(this.composer.editor);
@@ -110,6 +118,8 @@ export class Screen {
   }
 
   [Symbol.dispose](): void {
+    this.todos.close();
+    this.agents?.close();
     if (!this.savedTerminalTitle) return;
     this.savedTerminalTitle = false;
     const { terminal } = this.tui;
@@ -145,10 +155,15 @@ export class Screen {
 
   showAgents(read: Chat["agents"], warn: (error: unknown) => void): void {
     this.clearInput();
-    this.agents = new AgentBrowser(this.tui, read, (error: unknown): void => {
-      this.hideAgents();
-      warn(error);
-    });
+    this.agents = new AgentBrowser(
+      this.tui,
+      read,
+      (): readonly TodoNode[] => this.todos.tasks,
+      (error: unknown): void => {
+        this.hideAgents();
+        warn(error);
+      },
+    );
     this.tui.setFocus(null);
     this.tui.setLayoutRoot(this.agents.layout);
     this.agents.refresh();
@@ -188,7 +203,7 @@ export class Screen {
       this.visiblePicker?.options.kind ??
       (this.files.active ? "file" : this.commands.selected ? "command" : undefined);
     const rows = this.composer.render(width, height, filtering);
-    const limit = Math.max(0, height - rows.length - (this.help ? 2 : 4));
+    const limit = Math.max(0, height - rows.length - (this.help ? 1 : 4));
     this.filePickerVisible = filtering === "file" && limit > 0 && !this.transcript.selected;
     const status = statusRows(this, Math.max(1, width - 4), Math.max(1, limit)).slice(0, limit);
     return [...status, ...rows].map((row: string): string => truncateToWidth(row, width));

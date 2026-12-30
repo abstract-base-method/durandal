@@ -212,7 +212,7 @@ test("boot skips fully denied platforms and registers only permitted tools", asy
   assert.match(await invoke("exec_container", args), /exec_container is not available/);
   assert.match(await invoke("list_containers", { all: true }), /docker ps/);
   chat.permissions.setMode("allow-all");
-  assert.match(await invoke("exec_container", args), /docker exec/);
+  assert.match(await invoke("exec_container", args), /exec_container is not available/);
   chat.permissions.setMode("by-tool");
   assert.match(await invoke("exec_container", args), /exec_container is not available/);
   chat.permissions.setMode("deny-all");

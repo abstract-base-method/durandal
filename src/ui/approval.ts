@@ -32,6 +32,7 @@ export async function requestApproval(
   base?: string,
   status?: TerminalStatus,
   session?: SessionScope,
+  reason?: string,
 ): Promise<Approval> {
   if (signal?.aborted) return "deny";
   const answer = Promise.withResolvers<Approval>();
@@ -68,10 +69,9 @@ export async function requestApproval(
   let scopeIndex = 0;
   let selected = choices.findIndex((choice: Choice): boolean => choice.decision === "deny");
   let offset = 0;
-  const preview = escapeTerminalText(
-    JSON.stringify(hasPath ? { path, ...details } : details, null, 2),
-    true,
-  );
+  const preview =
+    (reason ? `${escapeTerminalText(reason)}\n` : "") +
+    escapeTerminalText(JSON.stringify({ path, ...details }, null, 2), true);
   const dialog = {
     capturesViewportInput: true,
     invalidate(): void {},

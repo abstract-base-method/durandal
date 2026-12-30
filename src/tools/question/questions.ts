@@ -3,6 +3,11 @@ import type { Answer } from "./answer.ts";
 import type { Question } from "./question.ts";
 
 export interface Questions {
+  answered?: (
+    questions: readonly Question[],
+    answers: Answer[],
+    agent: ConversationId,
+  ) => Promise<void>;
   prompt:
     | ((
         questions: readonly Question[],

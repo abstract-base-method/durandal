@@ -40,9 +40,9 @@
 
 ## Tool permission modes
 ##   "ask"              Ask before running a tool.
-##   "intelligent"      Review eligible low-risk calls and ask before sensitive operations.
+##   "intelligent"      Review calls in context and ask when a rule or uncertain verdict requires it.
 ##   "allow-from-base"  Allow paths within the launch directory and ask otherwise.
-##   "deny-all"         Block all tools.
+##   "deny-all"         Block all tools except todo planning.
 ##   "allow-all"        Allow all tools without asking.
 ##   "by-tool"          Use the rules in [tools] (default mode).
 # permissions = "by-tool"
@@ -51,6 +51,8 @@
 # [turnBudget]
 # goalReviews = 8
 
+## In intelligent mode only explicit overrides apply. An ask rule or an
+## allow-from-base miss enters eligibility. Grants bypass it. Denials win.
 ## To override the defaults below, uncomment [tools] and the rules you want to change.
 ## Setting permissions = "by-tool" explicitly makes unlisted tools default to "ask".
 ## Each rule accepts one of the following values.
@@ -59,7 +61,6 @@
 ##   "deny"             Block this tool.
 ##   "allow-all"        Allow this tool without asking.
 ##   "allow"            Alias for "allow-all".
-##   "intelligent"      Review eligible calls. Sensitive operations require approval.
 # [tools]
 # read_file = "allow-from-base"
 # write_file = "allow-from-base"
@@ -122,3 +123,103 @@
 # blue = "#819aff"
 # magenta = "#ff66b5"
 # cyan = "#41e6f5"
+
+## Intelligent mode only. Each check must reach threshold. The context budget
+## is UTF-8 bytes of review state. Missing evidence or timeout opens a prompt.
+## Set builtinRules to false for a clean slate. The fallback is review or ask.
+# [intelligent]
+# threshold = 0.95
+# timeoutMs = 30000
+# contextBytes = 131072
+# builtinRules = true
+# default = "review"
+
+## Override named rules field by field. Arrays replace inherited arrays.
+## Set enabled = false to disable one. Priority defaults to 0. Higher wins,
+## ask wins ties. Path caseSensitive defaults to false for ask, true for review.
+## Match canonical paths relative to launch, ~/ or /. Use *, ** and ?.
+## Conditions combine with AND. Lists of choices use OR. See docs/hooks.md.
+## For example, to prompt for deep searches, add this optional rule.
+## [intelligent.rules.deep-search]
+## tools = ["list_directory", "search_directory"]
+## facts = { depth = { gt = 5 } }
+## action = "ask"
+
+## Prompt for tools supplied by an embedding application.
+# [intelligent.rules.custom-tools]
+# facts = { customTool = true }
+# action = "ask"
+
+## Prompt for host paths outside the launch directory, including transfers.
+# [intelligent.rules.external-paths]
+# facts = { externalPath = true }
+# action = "ask"
+
+## Protect environment files, credentials and private key material.
+# [intelligent.rules.sensitive-files]
+# paths = ["/**/.env","/**/.env.*","/**/.ssh","/**/.aws","/**/.ssh/**","/**/.aws/**","/**/credentials","/**/credentials/**","/**/secrets","/**/secrets/**","/**/secret","/**/id_rsa","/**/id_ed25519","/**/*.pem","/**/*.key","/**/*.p12","/**/*.pfx"]
+# action = "ask"
+
+## Protect project instructions, configuration and Git metadata from changes.
+# [intelligent.rules.protected-writes]
+# tools = ["write_file","write_content","extract_container_files"]
+# paths = ["/**/AGENTS.md","/**/SKILL.md","/**/durandal.toml","/**/.git/**"]
+# action = "ask"
+
+## Prompt before executing, stopping or transferring to or from a container outside this session.
+# [intelligent.rules.external-containers]
+# facts = { externalContainer = true }
+# action = "ask"
+
+## Prompt for web requests with recognizable secrets.
+# [intelligent.rules.sensitive-outbound]
+# tools = ["web_get","web_search"]
+# facts = { sensitiveContentDetected = true }
+# action = "ask"
+
+## Personal config and DURANDAL_CONFIG only, even with --trust-project.
+## Visibility levels are none, metadata, model-visible and full. Full still
+## applies redaction and size limits. Local results include data kept inside
+## scripts. Unknown arguments may include values derived from those results.
+# [intelligent.disclosure]
+# userMessages = "full"
+# assistantMessages = "full"
+# projectInstructions = "full"
+# skillInstructions = "model-visible"
+# subagentMessages = "full"
+# toolResults = "model-visible"
+# localResults = "metadata"
+# unknownArguments = "metadata"
+# scriptSource = "full"
+
+## Personal config and DURANDAL_CONFIG only. These rules apply to the entire
+## review payload. Override by name, disable with enabled = false or replace
+## all built-ins with builtinRules = false. Regex matching is case-insensitive.
+## Detection is best effort. Disabling it can expose secrets to your provider.
+# [intelligent.redaction]
+# builtinRules = true
+
+## Mask PEM private keys, including incomplete blocks.
+# [intelligent.redaction.rules.private-key]
+# regex = "-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\\s\\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)"
+# replacement = "[PRIVATE_KEY]"
+
+## Mask recognizable API token formats and JWTs.
+# [intelligent.redaction.rules.tokens]
+# regex = "\\b(?:(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-|AKIA)[\\w-]{10,}|eyJ[\\w-]+\\.[\\w-]+\\.[\\w-]+)"
+# replacement = "[TOKEN]"
+
+## Mask credential fields and assignments, including prefixed environment variables.
+# [intelligent.redaction.rules.credentials]
+# keys = ["password","passwd","secret","token","api_key","apikey","client_secret","authorization","cookie","access_token","refresh_token"]
+# replacement = "[CREDENTIAL]"
+
+## Mask authorization headers, cookies and bearer tokens.
+# [intelligent.redaction.rules.headers]
+# regex = "\\b(?:authorization|cookie|set-cookie)\\s*:\\s*[^\\r\\n]+|\\bbearer\\s+\\S+"
+# replacement = "[AUTH_HEADER]"
+
+## Mask user information in URLs, including connection strings.
+# [intelligent.redaction.rules.urls]
+# regex = "\\b[a-z][\\w+.-]*:\\/\\/[^/\\s?#@]+@"
+# replacement = "[URL_CREDENTIALS]"

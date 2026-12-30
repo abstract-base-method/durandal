@@ -1,25 +1,16 @@
-import type { ToolExecutionApi } from "@earendil-works/pi-durable";
 import type { Schema, Static } from "@earendil-works/pi-schema";
-import type { ToolContext, ToolModule } from "../tool.ts";
-import type { ContainerCommand, ContainerRuntime } from "./runtime.ts";
+import type { ToolExecutor, ToolModule } from "../tool.ts";
+import type { ContainerCommand, ContainerRunner } from "./runtime.ts";
 
-type Definition<Params extends Schema> = Omit<ToolModule<Params, ContainerRuntime>, "execute"> & {
+type Definition<Params extends Schema> = Omit<ToolModule<Params, ContainerRunner>, "execute"> & {
   build(args: Static<Params>): ContainerCommand;
 };
 
 export function containerTool<Params extends Schema>({
   build,
   ...definition
-}: Definition<Params>): ToolModule<Params, ContainerRuntime> {
-  return {
-    ...definition,
-    execute(
-      args: Static<Params>,
-      runtime: ContainerRuntime,
-      context: ToolContext,
-      api: ToolExecutionApi,
-    ): Promise<string> {
-      return runtime.run(build(args), context, api);
-    },
-  };
+}: Definition<Params>): ToolModule<Params, ContainerRunner> {
+  const execute: ToolExecutor<Params, ContainerRunner> = (args, runtime, context, api) =>
+    runtime.run(build(args), context, api);
+  return { ...definition, execute };
 }

@@ -1,6 +1,6 @@
 # Tool reference
 
-The model sees only `list`, `search`, and `use`, even after discovering a tool. Durandal keeps the full catalog out of the prompt. Use the underlying names below in the `[tools]` table to [configure permissions](hooks.md#configure-tool-access). Press **Ctrl+O** to inspect arguments and results in the terminal.
+The model sees `todo` alongside `list`, `search`, and `use`. Durandal keeps the full catalog out of the prompt. Use the underlying names below (except `todo`) in the `[tools]` table to [configure permissions](hooks.md#configure-tool-access). Press **Ctrl+O** to inspect arguments and results in the terminal.
 
 ## Discover and use tools
 
@@ -36,6 +36,29 @@ Pass `code` as the body of an async JavaScript function. For example, to return 
 Durandal collects approvals for all calls submitted together before any of them run. This includes multiple `use` requests in one model response. In code mode, issue independent calls together with `Promise.all` to review them together. If the script waits for a tool result before issuing more calls, Durandal reviews those calls when the script submits them.
 
 Approved tools run sequentially in request order, even with `Promise.all`. Earlier effects remain if a later operation fails or the user cancels during execution. `deny-all` disables all three entry points.
+
+## Todo plans
+
+The model can call `todo` directly in every permission mode. Each conversation has its own plan, saved with the session. Planning never grants access to another tool. Use [`/todo` and `/subagents`](commands.md#tasks-and-agents) to inspect the plan and worker chats.
+
+For example, this `set` call creates a group with two independent tasks and a follow-up that depends on both:
+
+```json
+{
+  "action": "set",
+  "tasks": [
+    { "id": "docs", "task": "Document the CLI" },
+    { "id": "usage", "parent": "docs", "task": "Update usage examples in README.md" },
+    { "id": "flags", "parent": "docs", "task": "Check the flags in docs/setup.md" },
+    { "id": "review", "task": "Review both edits", "dependsOn": ["docs"] }
+  ]
+}
+```
+
+- `set` replaces the plan; an empty array clears it. Use unique IDs and reference them with `parent` and `dependsOn`. Groups inherit their children's progress and pass their prerequisites down. Missing references, cycles and inconsistent statuses leave the previous plan intact.
+- `{"action":"list"}` shows each task's status and `blockedBy` IDs, plus the `ready` list of pending, unblocked leaves. In this example, `usage` and `flags` are ready.
+- `{"action":"update","id":"usage","status":"done"}` changes a leaf's status. Leaves default to `pending` and can only move to `in_progress` or `done` when prerequisites are done. Omit status on groups.
+- `{"action":"delegate","id":"flags"}` sends the ready leaf's task text to `subagent`, subject to normal permissions. Make that text self-contained. The child uses the current model unless you supply a `model` ID from the same provider. By default the call waits for the answer. To run independent tasks concurrently, set `background: true` on each delegation and use `subagent` with `action: "wait"` and `to` set to each returned agent ID. Successful delegation leaves the task `in_progress` until the parent reviews the work and updates it.
 
 ## Files and directories
 
@@ -120,11 +143,11 @@ The tool returns answers in request order. If the user cancels, it returns `{"ca
 
 ## Child agents
 
-Use the `action` argument of `subagent` to delegate work or exchange messages. A child uses its parent's model unless you specify a `model` from the same provider.
+Use the `action` argument of `subagent` to delegate work or exchange messages. Task workers use the same agent IDs, direct messages and broadcasts as other agents. Task groups in the terminal do not change message routing. A child uses its parent's model unless you specify a `model` from the same provider.
 
 | Action      | Additional arguments     | Result                                                                                     |
 | ----------- | ------------------------ | ------------------------------------------------------------------------------------------ |
-| `list`      | None                     | Return the caller's ID, active agents, provider, and available model IDs.                  |
+| `list`      | None                     | Return the caller's ID, active agents with assigned todo IDs, provider, and model IDs.     |
 | `spawn`     | `task`, optional `model` | Start a child and wait for its answer.                                                     |
 | `launch`    | `task`, optional `model` | Start a child and return its ID without waiting.                                           |
 | `wait`      | `to`                     | Return the answer from a child the caller launched.                                        |
@@ -146,14 +169,14 @@ Durandal checks for Docker, then Podman, at startup. If neither runtime is avail
 | `extract_container_files` | `container`, `source`, `path` | Copy a file or directory tree to a host path. The host destination parent must exist.                                  |
 | `stop_container`          | `container`                   | Stop a container by name or ID. Containers with `removeOnExit` are deleted when they stop.                             |
 
-Both `list_containers` flags default to `false`. The `all` flag selects the entire runtime. The `included_stopped` flag expands the selected scope to all statuses.
+In intelligent mode, listing containers is reviewable for either scope. The table describes the default by-tool policy. Both `list_containers` flags default to `false`. The `all` flag selects the entire runtime. The `included_stopped` flag expands the selected scope to all statuses.
 
-| `all` | `included_stopped` | Containers shown | Default permission |
-| --- | --- | --- | --- |
-| false | false | Running containers launched by this session | Allow |
-| false | true | All containers launched by this session | Allow |
-| true | false | Running containers across the runtime | Ask |
-| true | true | All containers across the runtime | Ask |
+| `all` | `included_stopped` | Containers shown                            | Default permission |
+| ----- | ------------------ | ------------------------------------------- | ------------------ |
+| false | false              | Running containers launched by this session | Allow              |
+| false | true               | All containers launched by this session     | Allow              |
+| true  | false              | Running containers across the runtime       | Ask                |
+| true  | true               | All containers across the runtime           | Ask                |
 
 A session grant for `all: true` covers both status choices. Stopping a container launched by this session needs no approval by default. See [permission scopes](hooks.md) for image and container grants.
 
@@ -165,4 +188,4 @@ Published ports bind to `127.0.0.1`. Extract any files you need before stopping 
 
 ## Register a tool
 
-Define a [ToolModule](../src/tools/core/tool.ts) in its own directory under `src/tools/`. Declare the name, description, parameter schema, and execution function. Derive the argument type from the schema with `Static<typeof schema>`. Register the module and its service in [src/tools/index.ts](../src/tools/index.ts). The adapter converts the returned string into a text result for the harness.
+Define a [ToolModule](../src/tools/core/tool.ts) in its own directory under `src/tools/`. Declare the name, description, parameter schema, and execution function. Type the function as `ToolExecutor<typeof schema, Service>` to derive its arguments from the schema, as in [write_file](../src/tools/write-file/index.ts). Register the module and its service in [src/tools/index.ts](../src/tools/index.ts). The adapter converts the returned string into a text result for the harness.

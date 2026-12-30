@@ -6,6 +6,7 @@ import { setTimeout } from "node:timers/promises";
 import { stripTerminalSequences, TuiAltScreen } from "@earendil-works/pi-tui";
 import type { Prompt } from "../src/chat/session.ts";
 import { bindInput } from "../src/ui/bind-input.ts";
+import { scanFiles } from "../src/ui/file-matches.ts";
 import { Screen } from "../src/ui/screen.ts";
 import { temporaryProject } from "./temporary-project.ts";
 import { VirtualTerminal } from "./virtual-terminal.ts";
@@ -164,4 +165,15 @@ test("Enter does not accept a file match that is hidden by a short terminal", as
   assert.doesNotMatch(window.render(), /› price\.txt/);
   terminal.input("\r");
   assert.deepEqual(window.sent, ["Explain $price"]);
+});
+
+test("file suggestions omit filenames with misleading invisible characters", async (t: TestContext): Promise<void> => {
+  const root = await temporaryProject(t);
+  await writeFile(join(root, "price.txt"), "");
+  await writeFile(join(root, "cafe\u0301.txt"), "");
+  await writeFile(join(root, "price\u200b.txt"), "");
+  await writeFile(join(root, "price\u202e.txt"), "");
+  await writeFile(join(root, "price\u001b.txt"), "");
+  const paths = await scanFiles(root, new AbortController().signal);
+  assert.deepEqual(paths, ["cafe\u0301.txt", "price.txt"]);
 });
