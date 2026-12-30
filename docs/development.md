@@ -1,6 +1,10 @@
 # Development and releases
 
-Use Node.js 24+ and npm. Run commands from the repository root after `npm ci`.
+Use Node.js 24+ and npm. Run commands from the repository root.
+
+With nix-direnv, review [`.envrc`](../.envrc) and run `direnv allow` to load the flake's development shell automatically. You can also enter it with `nix develop`. The shell and package build share the Nixpkgs revision pinned in [flake.lock](../flake.lock).
+
+Run `npm ci` to install the workspace dependencies. The Nix package build skips dependency install scripts and runs the platform-specific Bun binary pinned in [package-lock.json](../package-lock.json).
 
 ## Verify a change
 

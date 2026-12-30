@@ -3,12 +3,13 @@
   stdenv,
   autoPatchelfHook,
   buildNpmPackage,
-  nodejs_24,
+  nodejs,
   makeWrapper,
   ripgrep,
 }:
 let
   bunArch = if stdenv.hostPlatform.isAarch64 then "aarch64" else "x64";
+  bunDir = "node_modules/@oven/bun-${stdenv.hostPlatform.node.platform}-${bunArch}/bin";
   # A local callPackage can see ignored workspace build outputs.
   filter =
     path: type:
@@ -24,7 +25,7 @@ in
 buildNpmPackage {
   pname = "durandal";
   version = (lib.importJSON ../package.json).version;
-  nodejs = nodejs_24;
+  inherit nodejs;
   nativeBuildInputs = [ makeWrapper ] ++ lib.optional stdenv.hostPlatform.isLinux autoPatchelfHook;
 
   src = lib.fileset.toSource {
@@ -42,12 +43,15 @@ buildNpmPackage {
     ];
   };
   npmDepsHash = "sha256-M4qLUAkhcMpItDpa5+c1aumyM8wZieU5SXnvyOD1qo8=";
-  # Bun's postinstall tries to execute the unpatched Linux binary.
-  npmRebuildFlags = lib.optional stdenv.hostPlatform.isLinux "--ignore-scripts";
-  preBuild = lib.optionalString stdenv.hostPlatform.isLinux ''
-    bunDir=node_modules/@oven/bun-linux-${bunArch}/bin
-    autoPatchelf "$bunDir"
-    ln -sf "$PWD/$bunDir/bun" node_modules/.bin/bun
+  # Use the locked platform binary without Bun's postinstall download fallback.
+  npmRebuildFlags = [ "--ignore-scripts" ];
+  preBuild = ''
+    if [ ! -x "${bunDir}/bun" ]; then
+      echo "Missing executable at ${bunDir}/bun" >&2
+      exit 1
+    fi
+    ${lib.optionalString stdenv.hostPlatform.isLinux ''autoPatchelf "${bunDir}"''}
+    ln -sf "$PWD/${bunDir}/bun" node_modules/.bin/bun
   '';
 
   # The executable carries its JavaScript payload after the runtime.

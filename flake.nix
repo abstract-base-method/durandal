@@ -6,25 +6,40 @@
   outputs =
     { self, nixpkgs, ... }:
     let
-      forSystems = nixpkgs.lib.genAttrs [
+      systems = [
         "aarch64-darwin"
         "x86_64-darwin"
         "aarch64-linux"
         "x86_64-linux"
       ];
-      mkPackage = pkgs: pkgs.callPackage ./nix/package.nix { };
+      forSystems = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
+      toolchain = pkgs: {
+        nodejs = pkgs.nodejs_26;
+        inherit (pkgs) ripgrep;
+      };
+      mkPackage = pkgs: pkgs.callPackage ./nix/package.nix (toolchain pkgs);
     in
     {
       packages = forSystems (
-        system:
+        pkgs:
         let
-          durandal = mkPackage nixpkgs.legacyPackages.${system};
+          durandal = mkPackage pkgs;
         in
         {
           inherit durandal;
           default = durandal;
         }
       );
+
+      devShells = forSystems (pkgs: {
+        default = pkgs.mkShell {
+          packages = [
+            pkgs.git
+            pkgs.prefetch-npm-deps
+          ]
+          ++ builtins.attrValues (toolchain pkgs);
+        };
+      });
 
       overlays.default = final: _prev: {
         durandal = mkPackage final;
@@ -33,8 +48,6 @@
       homeModules.default = import ./nix/home-manager.nix { inherit self; };
       homeManagerModules = self.homeModules;
 
-      checks = forSystems (system: {
-        inherit (self.packages.${system}) durandal;
-      });
+      checks = builtins.mapAttrs (_: packages: { inherit (packages) durandal; }) self.packages;
     };
 }
