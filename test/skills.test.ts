@@ -132,7 +132,7 @@ test("agents see escaped skill metadata first, then only the resources they read
   assert.match(requests[2] ?? "", /Reference material/);
 });
 
-test("skill discovery and manifest reads need no approval while other operations remain gated", async (t: TestContext): Promise<void> => {
+test("skill discovery remains automatic and ask mode gates all manifest reads", async (t: TestContext): Promise<void> => {
   const dir = await temporaryProject(t);
   const home = await temporaryProject(t);
   const originalHome = process.env["HOME"];
@@ -191,16 +191,16 @@ test("skill discovery and manifest reads need no approval while other operations
   assert.equal(chat.skills.get("sample"), "Skill example");
   assert.match(prompts[1] ?? "", /Skill example/);
   assert.match(prompts[1] ?? "", /Permission denied for read_file/);
-  assert.match(prompts[1] ?? "", /Body of sample/);
-  assert.match(prompts[1] ?? "", /Body of personal/);
+  assert.doesNotMatch(prompts[1] ?? "", /Body of sample/);
+  assert.doesNotMatch(prompts[1] ?? "", /Body of personal/);
   assert.doesNotMatch(prompts[1] ?? "", /Private reference|Unregistered skill/);
   assert.deepEqual(
     requested.map((call: ToolHookCall): string => call.name),
-    ["read_file", "read_file", "write_file"],
+    ["read_file", "read_file", "read_content", "read_file", "read_file", "write_file"],
   );
   assert.deepEqual(
     requested.map((call: ToolHookCall): unknown => call.arguments["path"]),
-    [resource, unknown, resource],
+    [path, personal, path, resource, unknown, resource],
   );
 });
 

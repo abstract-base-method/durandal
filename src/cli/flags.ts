@@ -75,9 +75,9 @@ export const flags = {
     description: "Set the tool permission mode",
     details: [
       `Choose from ${permissionModes.join(", ")}.`,
-      "Defaults allow file and directory operations within the launch directory,",
-      "time and timer tools, questions and subagents. Other calls require approval.",
-      "Explicit by-tool mode asks for any tool without a configured rule.",
+      "Defaults allow ordinary project files, time and timer tools, questions,",
+      "subagents and listing session containers. Protected paths require approval.",
+      "Explicit by-tool uses the same defaults for unlisted tools.",
       "allow-from-base approves paths within the launch directory and asks otherwise.",
       "intelligent reviews actions in context and asks when uncertain or unavailable.",
     ],

@@ -35,7 +35,7 @@ npm install -g https://github.com/abstract-base-method/durandal/releases/latest/
 - **Set a goal.** Use `/goal <request>` to keep working until a reviewer confirms completion, reports a blocker, or reaches the goal review limit.
 - **Review tool calls.** Press **Ctrl+O** to inspect calls. Use `/permissions` to change access for this session.
 
-By default, Durandal can read and write files, create directories, and list and search inside the launch directory. It can also check the time, manage timers, ask questions, and delegate to subagents. It can list and stop containers launched in the current session. Other container operations, external paths, and web access require approval.
+By default, Durandal can work with ordinary project files, use clocks and timers, ask questions, delegate to subagents and list session containers. It asks before accessing sensitive or external paths, changing protected files, using the web or running other container operations. See [permissions](docs/hooks.md) and the [scenario matrix](docs/permission-matrix.md).
 
 [Setup](docs/setup.md) · [Commands and shortcuts](docs/commands.md) · [Permissions and hooks](docs/hooks.md) · [Tools](docs/tools.md)
 

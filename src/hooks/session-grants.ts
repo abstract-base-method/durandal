@@ -3,21 +3,28 @@ import type { Rule } from "./policy.ts";
 
 export type Target =
   { kind: "none" } | { kind: "local" | "external"; path: string; pathGrants: boolean };
-type Grant =
-  | { scope: "instances"; ids: Set<string> }
-  | { scope: "allow" | "deny" }
-  | { scope: "paths"; base: boolean; paths: Set<string> };
+type Grant = {
+  all: boolean;
+  base: boolean;
+  paths: Set<string>;
+  instances: Set<string>;
+};
 
 export class SessionGrants {
+  private readonly denied = new Set<string>();
   private readonly grants = new Map<string, Grant>();
 
-  private explicitlyAllows(name: string, target: Target, id?: string): boolean {
-    const grant = this.grants.get(name);
-    if (grant?.scope === "instances") return id !== undefined && grant.ids.has(id);
-    if (grant?.scope === "allow") return true;
-    if (grant?.scope !== "paths" || target.kind === "none" || !target.pathGrants) return false;
-    if (grant.base && target.kind === "local") return true;
-    return grant.paths.has(target.path);
+  clearApprovals(): void {
+    this.grants.clear();
+  }
+
+  private forTool(name: string): Grant {
+    let grant = this.grants.get(name);
+    if (!grant) {
+      grant = { all: false, base: false, paths: new Set(), instances: new Set() };
+      this.grants.set(name, grant);
+    }
+    return grant;
   }
 
   decide(
@@ -25,20 +32,29 @@ export class SessionGrants {
     target: Target,
     rule: Rule,
     id?: string,
+    restriction?: "exact" | "once",
   ): "session" | "policy" | "deny" | "ask" {
+    if (rule === "deny" || this.denied.has(name)) return "deny";
+    if (restriction === "once") return "ask";
     const grant = this.grants.get(name);
-    if (rule === "deny" || grant?.scope === "deny") return "deny";
-    if (this.explicitlyAllows(name, target, id)) return "session";
+    if (grant) {
+      if (id !== undefined && grant.instances.has(id)) return "session";
+      if (target.kind !== "none" && target.pathGrants && grant.paths.has(target.path))
+        return "session";
+      if (
+        !restriction &&
+        (grant.all || (grant.base && target.kind === "local" && target.pathGrants))
+      )
+        return "session";
+    }
+    if (restriction) return "ask";
     if (rule === "allow" || rule === "allow-all") return "policy";
     if (target.kind === "local" && rule === "allow-from-base") return "policy";
     return "ask";
   }
 
   grantInstance(name: string, id: string): void {
-    const grant = this.grants.get(name) ?? { scope: "instances", ids: new Set<string>() };
-    if (grant.scope !== "instances") return;
-    grant.ids.add(id);
-    this.grants.set(name, grant);
+    this.forTool(name).instances.add(id);
   }
 
   approve(name: string, target: Target, choice: Approval): boolean {
@@ -46,27 +62,21 @@ export class SessionGrants {
       case "deny":
         return false;
       case "deny-session":
-        this.grants.set(name, { scope: "deny" });
+        this.denied.add(name);
+        this.grants.delete(name);
         return false;
       case "once":
         return true;
       case "session-tool":
-        this.grants.set(name, { scope: "allow" });
+        this.forTool(name).all = true;
         return true;
       case "session-path":
       case "allow-from-base": {
-        if (target.kind === "none") return false;
-        if (!target.pathGrants) return false;
+        if (target.kind === "none" || !target.pathGrants) return false;
         if (choice === "allow-from-base" && target.kind !== "local") return false;
-        const grant = this.grants.get(name) ?? {
-          scope: "paths",
-          base: false,
-          paths: new Set<string>(),
-        };
-        if (grant.scope !== "paths") return false;
+        const grant = this.forTool(name);
         if (choice === "allow-from-base") grant.base = true;
         else grant.paths.add(target.path);
-        this.grants.set(name, grant);
         return true;
       }
     }

@@ -1,3 +1,5 @@
+import type { JsonObject } from "@earendil-works/pi-durable";
+import type { ToolContext, ToolExecutionApi } from "../core/index.ts";
 import { domainName, type WebConfig } from "./config.ts";
 import { Blocklist } from "./hosts.ts";
 
@@ -20,6 +22,12 @@ function matches(names: ReadonlySet<string>, hostname: string): boolean {
 
 export class WebPolicy {
   readonly searxngUrl: string | undefined;
+  authorize?: (
+    api: ToolExecutionApi,
+    context: ToolContext,
+    args: JsonObject,
+    stage: "redirect" | "page",
+  ) => Promise<void>;
   private readonly allowed: ReadonlySet<string> | undefined;
   private readonly denied: ReadonlySet<string>;
   private readonly blocklist = new Blocklist();

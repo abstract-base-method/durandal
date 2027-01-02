@@ -1,11 +1,13 @@
 import { lstat } from "node:fs/promises";
 import { isAbsolute, relative, sep } from "node:path";
-import { traversalDepth } from "@durandal/tools";
+import { protectedWrite, sensitivePath, traversalDepth } from "@durandal/tools";
 import type { ToolHookCall } from "@earendil-works/pi-durable";
 import { bool, compile, int, obj, opt, type Static, str } from "@earendil-works/pi-schema";
 
 export const factSchema = obj({
   externalPath: opt(bool()),
+  sensitivePath: opt(bool()),
+  protectedPath: opt(bool()),
   hiddenPath: opt(bool()),
   directory: opt(bool()),
   overwrite: opt(bool()),
@@ -71,6 +73,8 @@ export async function inspectOperation(
     const fromBase = relative(base, path);
     const external = isAbsolute(fromBase) || fromBase === ".." || fromBase.startsWith(".." + sep);
     facts.canonicalPath = path;
+    facts.sensitivePath = sensitivePath(path);
+    facts.protectedPath = protectedWrite(path);
     facts.externalPath = external;
     if (!external) facts.relativePath = fromBase;
     facts.hiddenPath = (external ? path : fromBase)

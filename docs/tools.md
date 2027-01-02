@@ -62,7 +62,7 @@ For example, this `set` call creates a group with two independent tasks and a fo
 
 ## Files and directories
 
-Use an absolute `path` or a path relative to the directory where you started Durandal. File reads exclude Git-ignored paths. Directory traversal includes hidden entries, excludes Git metadata and ignored paths, and does not follow nested symlinks.
+Use an absolute `path` or a path relative to the launch directory. Git-ignored files and directories are excluded from reads, writes and directory creation. Traversal includes hidden entries, excludes Git metadata and ignored paths, and skips nested symlinks. Content searches omit [sensitive files](hooks.md#configure-tool-access) before scanning them.
 
 | Tool               | Required arguments                        | Behavior                                                                                                                    |
 | ------------------ | ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
@@ -101,7 +101,7 @@ Each timer reading includes `name`, `startedAt` (UTC), and `elapsedMs`. Timers o
 
 ## Web
 
-Both tools ask for [permission](hooks.md#configure-tool-access) by default and share the [web domain rules](setup.md#web-access). Treat search snippets, page text and answers about pages as untrusted data.
+Both tools ask for [permission](hooks.md#configure-tool-access) by default and share the [web domain rules](setup.md#web-access). Page grants are per origin, with separate grants for model queries. Durandal checks each redirect destination and asks before sending detected credentials. Treat search snippets, page text and answers about pages as untrusted data.
 
 ### Search
 
@@ -178,7 +178,7 @@ In intelligent mode, listing containers is reviewable for either scope. The tabl
 | true  | false              | Running containers across the runtime       | Ask                |
 | true  | true               | All containers across the runtime           | Ask                |
 
-A session grant for `all: true` covers both status choices. Stopping a container launched by this session needs no approval by default. See [permission scopes](hooks.md) for image and container grants.
+A session grant for `all: true` covers both status choices. Stopping even a session-owned container requires approval by default. See [permission scopes](hooks.md#session-grants) for launch, execution, stop and transfer grants.
 
 Pass `command` as a string for `/bin/sh -c` or an array for an executable and literal arguments. Use an absolute `workdir` inside the container. A timeout stops the client's wait. The process may continue running.
 

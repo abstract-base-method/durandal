@@ -3,11 +3,14 @@ import { createHooks, promptHookMessages } from "@durandal/hooks";
 import type { Approvals } from "@durandal/hooks/approvals";
 import type { PromptHook } from "@durandal/hooks/handlers";
 import {
+  checkWritePath,
   createTools,
   discoverTools,
   type InstructionFile,
   isDiscoveryTool,
+  protectedWrite,
   SessionTimers,
+  sensitivePath,
   type Transit,
   todo,
   WebPolicy,
@@ -27,6 +30,7 @@ import {
   type JsonObject,
   type Storage,
   type TaskId,
+  type ToolExecutionApi,
   type ToolRegistration,
   type Tx,
 } from "@earendil-works/pi-durable";
@@ -45,6 +49,7 @@ import { projectPromptProvenance } from "./provenance.ts";
 import { discoverSkills, skillCatalog } from "./skills.ts";
 import { Timeline } from "./timeline.ts";
 import { goalReviewLimit } from "./turn-budget.ts";
+import { inspectWeb } from "./web-permissions.ts";
 import { writeDiff } from "./write-diff.ts";
 
 export interface ActiveSession {
@@ -101,7 +106,7 @@ export async function createRuntime(
       ),
     };
   };
-  const { models, permissions, registrations, batch, wrap } = createHooks(
+  const { models, permissions, registrations, batch, authorize, wrap } = createHooks(
     createModelGateway(
       limitCompletions(providers, options.maxConcurrentCompletions),
       options.hooks ?? {},
@@ -113,10 +118,14 @@ export async function createRuntime(
       base,
       isDiscoveryTool,
       approvalDetails: (name: string): JsonObject | undefined => approvalDetails.get(name),
-      ...(options.tools === undefined && {
-        instructionRead: (path: string): boolean =>
-          projectInstructions.recognizes(path) || skills.instructionPaths.has(path),
-      }),
+      checks: {
+        custom: options.tools !== undefined,
+        sensitivePath,
+        protectedWrite,
+        checkWritePath,
+        inspectWeb: (name: string, args: JsonObject): ReturnType<typeof inspectWeb> =>
+          inspectWeb(name, args, options.intelligent ?? {}),
+      },
       waitForTerminal: async (id: TaskId): Promise<void> => {
         const harness = activeHarness;
         if (!harness) throw new Error("No active session.");
@@ -164,6 +173,12 @@ export async function createRuntime(
   };
   const enabled = (name: string): boolean => permissions.enabled(name);
   const web = new WebPolicy(options.web);
+  web.authorize = (
+    api: ToolExecutionApi,
+    context: Context,
+    args: JsonObject,
+    stage: "redirect" | "page",
+  ): Promise<void> => authorize(api.taskId, context, { stage, args });
   let tools: readonly ToolRegistration[];
   if (options.tools) tools = options.tools;
   else {
@@ -184,6 +199,11 @@ export async function createRuntime(
           ...(options.signal && { signal: options.signal }),
           web,
           onSearchLaunch: timeline.searchLaunch,
+          authorizeTree: (
+            api: ToolExecutionApi,
+            context: Context,
+            paths: string[],
+          ): Promise<void> => authorize(api.taskId, context, { stage: "tree", paths }),
         }),
       );
     const collected: ToolRegistration[] = [];

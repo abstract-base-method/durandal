@@ -52,10 +52,12 @@ test("write diffs record each successful edit without changing the model's resul
 test("failed and ignored writes do not claim a diff or disclose old ignored text", async (t: TestContext): Promise<void> => {
   const dir = await temporaryProject(t);
   const path = join(dir, "ignored");
+  const ordinary = join(dir, "ordinary");
   await writeFile(join(dir, ".gitignore"), "ignored\n");
   await writeFile(path, "not for display\n");
+  await writeFile(ordinary, "one\n");
   const { chat, invoke } = await toolFixture(t, { permissions: { mode: "allow-all" } });
-  await invoke("write_content", { path, startLine: 2, endLine: 2, content: "bad" });
+  await invoke("write_content", { path: ordinary, startLine: 2, endLine: 2, content: "bad" });
   await invoke("write_file", { path, content: "new" });
   const [failed, ignored] = (await chat.history()).filter(
     (line: Line): line is ToolLine => line.role === "tool",
@@ -64,10 +66,11 @@ test("failed and ignored writes do not claim a diff or disclose old ignored text
   assert.equal(failed.status, "error");
   assert.match(expanded(failed), /inclusive line range/);
   assert.doesNotMatch(expanded(failed), /\+bad/);
+  assert.equal(ignored.status, "error");
   assert.equal(ignored.diff, undefined);
-  assert.match(expanded(ignored), /diff unavailable/);
+  assert.match(expanded(ignored), /ignore rules/);
   assert.doesNotMatch(JSON.stringify([failed, ignored]), /not for display/);
-  assert.equal(await readFile(path, "utf8"), "new");
+  assert.equal(await readFile(path, "utf8"), "not for display\n");
 });
 
 test("small edits in long files retain their line numbers but large rewrites are bounded", (): void => {

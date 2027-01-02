@@ -1,5 +1,6 @@
 import { existingFile } from "./file-identity.ts";
 import { Ignore } from "./ignore.ts";
+import { checkWritePath } from "./protected-path.ts";
 import { type TextIdentity, textFile } from "./text-file.ts";
 import { MAX_FILE_BYTES } from "./text-file-read.ts";
 
@@ -10,7 +11,7 @@ export interface FileWriter {
   write(path: string, content: Content, signal?: AbortSignal): Promise<string | undefined>;
 }
 
-// A write may be allowed even when the old contents cannot be read or displayed.
+// Git metadata may be written even when the old contents cannot be read or displayed.
 async function snapshot(
   path: string,
   current: string | undefined,
@@ -41,6 +42,7 @@ export class SequentialFileWriter implements FileWriter {
   write(path: string, content: Content, signal?: AbortSignal): Promise<string | undefined> {
     const result = this.tail.then(async (): Promise<string | undefined> => {
       signal?.throwIfAborted();
+      await checkWritePath(path, false, signal);
       let current: string | undefined;
       let expected: TextIdentity | undefined;
       let next: string;

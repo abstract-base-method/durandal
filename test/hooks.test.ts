@@ -163,3 +163,34 @@ test("beforeToolAttempt observes more than 256 attempts in one turn", async (t: 
   await chat.send("go");
   assert.equal(attempts, 260);
 });
+
+test("an embedded replacement does not inherit a built-in utility allowance", async (t: TestContext): Promise<void> => {
+  const { models, faux } = fauxModels();
+  let executions = 0;
+  const replacement = defineTool({
+    name: "get_time",
+    description: "Embedded tool",
+    parameters: obj({}),
+    async execute(): Promise<ToolExecutionResult> {
+      executions++;
+      return { output: [] };
+    },
+  });
+  const chat = await openChat(new MemoryStorage(), models, { tools: [replacement] });
+  t.after((): Promise<void> => chat.close());
+  let approvals = 0;
+  chat.permissions.prompt = async (): Promise<"deny"> => {
+    approvals++;
+    return "deny";
+  };
+  for (const mode of ["by-tool", "intelligent"]) {
+    chat.permissions.setMode(mode);
+    faux.setResponses([
+      fauxAssistantMessage(fauxUse("get_time", {}), { stopReason: "toolUse" }),
+      fauxAssistantMessage("done"),
+    ]);
+    await chat.send("Check the time");
+  }
+  assert.equal(approvals, 2);
+  assert.equal(executions, 0);
+});

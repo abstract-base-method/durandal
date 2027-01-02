@@ -3,6 +3,7 @@ import { basename, join, resolve } from "node:path";
 import { compile, int, lit, obj, str } from "@earendil-works/pi-schema";
 import { regularFile } from "../core/file-identity.ts";
 import { runMatcher } from "../core/index.ts";
+import { sensitivePath } from "../core/protected-path.ts";
 import type { Hit, SearchEngine } from "./engine.ts";
 
 async function run(
@@ -108,6 +109,7 @@ export const ripgrep: SearchEngine = async (directory, { target, pattern }, sign
     bytes = 0;
   }
   for await (const file of directory.entries(searchSignal, "files")) {
+    if (sensitivePath(join(path, file))) continue;
     batch.push(`./${file}`);
     const fileBytes = Buffer.byteLength(file) + 3;
     bytes += fileBytes;

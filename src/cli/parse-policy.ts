@@ -31,8 +31,7 @@ export function parsePolicy(
     if (rules.has(name)) throw new Error(`Duplicate tool policy for ${name}.`);
     rules.set(name, rule);
   }
-  // Explicit by-tool policies keep asking for every unlisted tool.
   const overrides = new Map([...Object.entries(defaults), ...rules]);
   if (mode === "intelligent") return overrides.size ? { mode, overrides } : { mode };
-  return mode === undefined ? defaultPolicy(overrides) : { mode: "by-tool", rules: overrides };
+  return defaultPolicy(overrides);
 }

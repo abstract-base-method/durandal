@@ -3,7 +3,8 @@ import { isAbsolute, relative, resolve, sep } from "node:path";
 import type { Context } from "@earendil-works/chord/context";
 import { copyJson } from "@earendil-works/chord/json";
 import type { HookApi, JsonObject, ToolHookCall } from "@earendil-works/pi-durable";
-import type { Approvals } from "./approvals.ts";
+import { type AccessChecks, pathRestriction, webScope } from "./access-checks.ts";
+import type { Approvals, SessionScope } from "./approvals.ts";
 import { canonicalPath } from "./canonical-path.ts";
 import { type Containers, containerAccess } from "./container-access.ts";
 import type { Approval } from "./decision.ts";
@@ -48,17 +49,17 @@ export class Permissions implements Approvals {
   onApproval?: (call: ToolHookCall, waiting: boolean) => void;
   reviewer?: PermissionReviewer;
   changed?: () => void;
-  private readonly instructionRead: ((canonicalPath: string) => boolean) | undefined;
+  private readonly checks: AccessChecks;
 
   constructor(
+    checks: AccessChecks,
     policy: Policy = defaultPolicy(),
     base: string = process.cwd(),
-    instructionRead?: (canonicalPath: string) => boolean,
   ) {
     this.base = realpathSync(base);
     this.initial = policy;
     this.policy = policy;
-    this.instructionRead = instructionRead;
+    this.checks = checks;
   }
 
   get mode(): Policy["mode"] {
@@ -76,7 +77,7 @@ export class Permissions implements Approvals {
   resetSession(): void {
     this.containers?.reset();
     this.grants = new SessionGrants();
-    if (this.policy !== this.initial) this.policyRevision += 1;
+    this.policyRevision += 1;
     this.policy = this.initial;
     this.changed?.();
   }
@@ -84,6 +85,7 @@ export class Permissions implements Approvals {
   setMode(mode: string): void {
     const selected = this.modes.find((value: Policy["mode"]): boolean => value === mode);
     if (!selected) throw new Error("Choose a mode from /permissions.");
+    if (selected === "ask" && this.policy.mode !== "ask") this.grants.clearApprovals();
     const overrides =
       this.initial.overrides ?? (this.initial.mode === "by-tool" ? this.initial.rules : undefined);
     const next =
@@ -114,6 +116,27 @@ export class Permissions implements Approvals {
     return { kind: outside ? "external" : "local", path: absolute, pathGrants };
   }
 
+  async confirm(call: ToolHookCall, api: HookApi, ctx: Context, reason: string): Promise<void> {
+    const choice = await this.waitForApproval(
+      call,
+      async (): Promise<Approval | undefined> =>
+        this.prompt?.(
+          structuredClone(call),
+          ctx.abortSignal,
+          api.conversationId,
+          undefined,
+          "once",
+          reason,
+        ),
+    );
+    ctx.abortSignal?.throwIfAborted();
+    if (choice !== "once") throw new Error(`Permission denied for ${call.name}.`);
+  }
+
+  inspectWeb(args: JsonObject): JsonObject | undefined {
+    return this.checks.inspectWeb("web_get", args).preview;
+  }
+
   async check(
     call: ToolHookCall,
     api: HookApi,
@@ -121,23 +144,41 @@ export class Permissions implements Approvals {
     displayArguments?: JsonObject,
   ): Promise<PermissionDecision> {
     const { name } = call;
+    const session = this.grants;
     const blocked: PermissionDecision = { kind: "deny", block: `Permission denied for ${name}.` };
-    if (policyRule(this.policy, name) === "deny") return blocked;
+    if (!this.enabled(name)) return blocked;
     const args = copyJson(call.arguments);
     if (!args || typeof args !== "object" || Array.isArray(args)) return blocked;
-    if (displayArguments && Object.hasOwn(args, "authorizationDetails")) return blocked;
-    const access = await containerAccess(this.containers, name, args, ctx.abortSignal);
-    const { scope } = access;
-    const instance = scope === "image" || scope === "container" ? access.id : undefined;
     const { path } = args;
     const transfer = name === "copy_to_container" || name === "extract_container_files";
     const target = await this.target(path, !transfer);
-    const decide = (): ReturnType<SessionGrants["decide"]> =>
-      this.grants.decide(name, target, policyRule(this.policy, name, access.automatic), instance);
+    const requested = typeof path === "string" ? resolve(this.base, path) : undefined;
+    if (transfer && (target.kind === "none" || requested !== target.path)) return blocked;
     const effective = target.kind === "none" ? args : { ...args, path: target.path };
+    const pathReason = await pathRestriction(this.checks, name, target, requested, ctx.abortSignal);
+    const access = await containerAccess(this.containers, name, effective, ctx.abortSignal);
+    const web = !this.checks.custom && (name === "web_get" || name === "web_search");
+    const inspection = web ? this.checks.inspectWeb(name, effective) : undefined;
+    const origin = web && name === "web_get" ? webScope(effective) : undefined;
+    const mandatory = inspection?.preview
+      ? "sensitive-outbound"
+      : access.owned === false
+        ? "external-containers"
+        : pathReason;
+    const scope: SessionScope | undefined = inspection?.preview
+      ? "once"
+      : (origin?.scope ?? access.scope ?? (pathReason ? "path" : undefined));
+    const instance = access.scope ? access.id : origin?.id;
+    const details = access.pinned ?? inspection?.details ?? displayArguments;
+    if (details && Object.hasOwn(args, "authorizationDetails")) return blocked;
+    const decide = (): ReturnType<SessionGrants["decide"]> => {
+      const rule = policyRule(this.policy, name, access.automatic, this.checks.custom);
+      const restriction =
+        this.mode === "allow-all" || !mandatory ? undefined : scope === "once" ? "once" : "exact";
+      return this.grants.decide(name, target, rule, instance, restriction);
+    };
     const promptedArguments = (): JsonObject => {
-      const result = structuredClone(effective);
-      const details = access.pinned ?? displayArguments;
+      const result = structuredClone(inspection?.preview ?? effective);
       if (details) result["authorizationDetails"] = structuredClone(details);
       return result;
     };
@@ -156,14 +197,6 @@ export class Permissions implements Approvals {
         this.policy === policySnapshot && this.policyRevision === revision && reviewIsCurrent(),
       basis,
     });
-    // Do not let an alias discard an ignored component of the requested host path.
-    if (
-      transfer &&
-      (typeof path !== "string" ||
-        target.kind === "none" ||
-        resolve(this.base, path) !== target.path)
-    )
-      return blocked;
     async function pathsChanged(): Promise<boolean> {
       return target.kind !== "none" && (await canonicalPath(target.path)) !== target.path;
     }
@@ -172,17 +205,8 @@ export class Permissions implements Approvals {
     for (;;) {
       ctx.abortSignal?.throwIfAborted();
       const decision = decide();
-      if (decision === "deny") return blocked;
+      if (session !== this.grants || decision === "deny") return blocked;
       if (decision !== "ask") return allowed(decision);
-      if (
-        (name === "read_file" || name === "read_content") &&
-        target.kind !== "none" &&
-        typeof path === "string" &&
-        resolve(this.base, path) === target.path &&
-        !this.usesDecisionModel &&
-        this.instructionRead?.(target.path)
-      )
-        return allowed("policy");
       const prior = this.pending.get(name);
       if (!prior) break;
       await this.waitForApproval(call, (): Promise<void> => prior);
@@ -194,14 +218,15 @@ export class Permissions implements Approvals {
     try {
       const policy = this.policy;
       const revision = this.policyRevision;
-      let reason: string | undefined;
-      if (policy.mode === "intelligent" && this.reviewer) {
+      let reason = mandatory ? "Manual approval: " + mandatory : undefined;
+      if (!mandatory && policy.mode === "intelligent" && this.reviewer) {
         const review = await this.reviewer.review(
           { ...call, arguments: structuredClone(effective) },
           api,
           ctx,
           {
             ...displayArguments,
+            ...inspection?.details,
             ...access.pinned,
             ...(access.owned !== undefined && { externalContainer: !access.owned }),
           },
@@ -212,7 +237,7 @@ export class Permissions implements Approvals {
         if (await pathsChanged()) return blocked;
         ctx.abortSignal?.throwIfAborted();
         const decision = decide();
-        if (decision === "deny") return blocked;
+        if (session !== this.grants || decision === "deny") return blocked;
         if (decision !== "ask") return allowed(decision);
         // A verdict applies only to this call under the policy that requested it.
         if (
@@ -236,34 +261,41 @@ export class Permissions implements Approvals {
             },
             ctx.abortSignal,
             api.conversationId,
-            target.kind === "local" && target.pathGrants ? this.base : undefined,
+            target.kind === "local" && target.pathGrants && !scope ? this.base : undefined,
             scope,
             reason,
           ),
       );
       ctx.abortSignal?.throwIfAborted();
       if (!choice || (scope === "once" && choice !== "once")) return blocked;
+      if (scope === "path" && (choice === "session-tool" || choice === "allow-from-base"))
+        return blocked;
+      if (scope && scope !== "path" && (choice === "session-path" || choice === "allow-from-base"))
+        return blocked;
       // A symlink or the session policy may have changed while awaiting approval.
       if (choice !== "deny" && choice !== "deny-session") {
         if (await pathsChanged()) return blocked;
         ctx.abortSignal?.throwIfAborted();
       }
-      if (choice !== "deny-session" && policyRule(this.policy, name) === "deny") return blocked;
+      if (session !== this.grants) return blocked;
+      if (choice === "once" && this.enabled(name)) return allowed("once");
+      if (choice !== "deny-session" && (!this.enabled(name) || this.policyRevision !== revision))
+        return blocked;
       if (choice === "session-tool" && scope) {
         const grants = this.grants;
         const containers = this.containers;
         if (instance) grants.grantInstance(name, instance);
         else if (scope === "image" && containers)
           trackLaunch = (): (() => void) =>
-            containers.grantOnLaunch(api.taskId, (id: string): void =>
-              grants.grantInstance(name, id),
-            );
+            containers.grantOnLaunch(api.taskId, (id: string): void => {
+              if (this.policyRevision === revision) grants.grantInstance(name, id);
+            });
         else return blocked;
         return allowed("session", policy, revision);
       }
       const approved = this.grants.approve(name, target, choice);
       if (choice === "deny-session") this.changed?.();
-      return approved ? allowed(choice === "once" ? "once" : "session", policy, revision) : blocked;
+      return approved ? allowed("session", policy, revision) : blocked;
     } finally {
       this.pending.delete(name);
       pending.resolve();

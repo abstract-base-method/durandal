@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { link, mkdir, readdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
+import type { Approval } from "@durandal/hooks/decision";
 import {
   type ClassifierContext,
   type ClassifierResult,
@@ -105,14 +106,15 @@ test("failed, directory and symlink extractions leave no partial files", async (
   }
 });
 
-test("per-tool allow-all applies only to that tool and session grants cover copies", async (t: TestContext): Promise<void> => {
+test("per-tool allow-all applies to ordinary owned transfers and session grants cover only the selected paths", async (t: TestContext): Promise<void> => {
   const runtime = await containerFixture(t);
   await runtime.install("docker");
-  const { chat, invoke } = await toolFixture(t, {
-    discoverTools: true,
-    permissions: parsePolicy("by-tool", ["copy_to_container=allow-all"]),
-  });
   const project = await temporaryProject(t);
+  const { chat, invoke } = await toolFixture(t, {
+    project,
+    discoverTools: true,
+    permissions: parsePolicy("by-tool", ["copy_to_container=allow-all", "launch_container=allow"]),
+  });
   const input = join(project, "input");
   await writeFile(input, "contents");
   const prompts: string[] = [];
@@ -120,13 +122,68 @@ test("per-tool allow-all applies only to that tool and session grants cover copi
     prompts.push(call.name);
     return "session-tool";
   };
+  await invoke("launch_container", { image: "alpine", name: container });
   for (const name of ["first", "second"]) {
     const path = join(project, name);
     await invoke("copy_to_container", { container, path: input, target });
     await invoke("extract_container_files", { container, source: target, path });
+    await invoke("extract_container_files", { container, source: target, path });
     assert.equal(await readFile(path, "utf8"), "contents");
   }
-  assert.deepEqual(prompts, ["extract_container_files"]);
+  assert.deepEqual(prompts, ["extract_container_files", "extract_container_files"]);
+});
+
+test("external transfer grants bind the container ID, direction and both paths despite explicit allowances", async (t: TestContext): Promise<void> => {
+  const runtime = await containerFixture(t);
+  await runtime.install("docker");
+  const project = await temporaryProject(t);
+  const { chat, invoke } = await toolFixture(t, {
+    project,
+    discoverTools: true,
+    permissions: parsePolicy("by-tool", [
+      "copy_to_container=allow-all",
+      "extract_container_files=allow-all",
+    ]),
+  });
+  for (const name of ["input", "other"]) await writeFile(join(project, name), "contents");
+  const prompts: string[] = [];
+  const approve: NonNullable<typeof chat.permissions.prompt> = async (
+    call,
+    _signal,
+    _agent,
+    _base,
+    scope,
+  ) => {
+    prompts.push(`${call.name} ${scope}`);
+    return "session-tool";
+  };
+  chat.permissions.prompt = approve;
+  const upload = (id: string, path: string, destination: string): Promise<string> =>
+    invoke("copy_to_container", { container: id, path, target: destination });
+  const download = (id: string, path: string, source: string): Promise<string> =>
+    invoke("extract_container_files", { container: id, path, source });
+  assert.match(await upload(container, "input", target), /docker cp/);
+  assert.match(await upload("abc123", "./input", target), /docker cp/);
+  assert.equal(prompts.length, 1);
+  assert.match(await upload(container, "input", `${target}/`), /docker cp/);
+  assert.match(await upload(container, "other", target), /docker cp/);
+  assert.match(await upload("other", "input", target), /docker cp/);
+  assert.match(await download(container, "input", target), /docker cp/);
+  assert.match(await download("abc123", "input", target), /docker cp/);
+  assert.match(await download(container, "other", target), /docker cp/);
+  assert.match(await download(container, "input", `${target}/`), /docker cp/);
+  assert.match(await download("other", "input", target), /docker cp/);
+  assert.deepEqual(prompts, [
+    ...Array<string>(4).fill("copy_to_container transfer"),
+    ...Array<string>(4).fill("extract_container_files transfer"),
+  ]);
+  await writeFile(join(project, ".gitignore"), "input\n");
+  assert.match(await upload(container, "input", target), /ignore rules/);
+  assert.match(await download(container, "input", target), /ignore rules/);
+  assert.equal(prompts.length, 8);
+  await chat.newSession();
+  assert.match(await upload(container, "other", target), /docker cp/);
+  assert.equal(prompts.length, 9);
 });
 
 test("intelligent mode requires manual permission for container transfers", async (t: TestContext): Promise<void> => {
@@ -211,6 +268,111 @@ test("directories round-trip nested files and empty directories without exposing
   await assert.rejects(readdir(join(project, "secret")), { code: "ENOENT" });
   await symlink(join(input, "nested/file"), join(input, "nested/link"));
   assert.match(await upload(), /regular file/);
+});
+
+test("tree manifests prompt on protected descendants even when the transfer pair has a session grant", async (t: TestContext): Promise<void> => {
+  const runtime = await containerFixture(t);
+  await runtime.install("docker");
+  const project = await temporaryProject(t);
+  const { chat, invoke } = await toolFixture(t, { project, discoverTools: true });
+  const input = join(project, "input");
+  const output = join(project, "output");
+  await mkdir(join(input, "nested"), { recursive: true });
+  await writeFile(join(input, ".env"), "secret");
+  await writeFile(join(input, "nested/id_rsa"), "key");
+  await writeFile(join(input, "AGENTS.md"), "instructions");
+  await writeFile(join(input, ".gitignore"), "");
+  const choices: Approval[] = ["once", "deny", "deny", "once"];
+  const manifests: unknown[] = [];
+  const scopes: string[] = [];
+  const approve: NonNullable<typeof chat.permissions.prompt> = async (
+    call,
+    _signal,
+    _agent,
+    _base,
+    scope,
+  ) => {
+    scopes.push(String(scope));
+    if (scope === "once") {
+      const { protectedPaths } = call.arguments;
+      manifests.push(protectedPaths);
+      return choices.shift() ?? "deny";
+    }
+    return "session-tool";
+  };
+  chat.permissions.prompt = approve;
+  const upload = (): Promise<string> =>
+    invoke("copy_to_container", { container, path: input, target });
+  const download = (): Promise<string> =>
+    invoke("extract_container_files", { container, path: output, source: target });
+  assert.match(await upload(), /docker cp/);
+  const afterUpload = await runtime.calls(false);
+  assert.match(await upload(), /Permission denied/);
+  assert.deepEqual(await runtime.calls(false), afterUpload);
+  assert.match(await download(), /Permission denied/);
+  await assert.rejects(readdir(output), { code: "ENOENT" });
+  assert.deepEqual((await readdir(project)).sort(), [".durandal", "input"]);
+  assert.match(await download(), /docker cp/);
+  assert.equal(await readFile(join(output, ".env"), "utf8"), "secret");
+  const uploaded = [join(input, ".env"), join(input, "nested/id_rsa")];
+  const downloaded = [
+    join(output, ".env"),
+    join(output, ".gitignore"),
+    join(output, "AGENTS.md"),
+    join(output, "nested/id_rsa"),
+  ];
+  assert.deepEqual(manifests, [uploaded, uploaded, downloaded, downloaded]);
+  assert.deepEqual(scopes, ["transfer", "once", "once", "transfer", "once", "once"]);
+});
+
+test("tree transfers recheck ignored paths and staged links after manifest approval", async (t: TestContext): Promise<void> => {
+  const project = await temporaryProject(t);
+  const input = join(project, "input");
+  await mkdir(input);
+  await writeFile(join(input, ".env"), "secret");
+  let copied = false;
+  await assert.rejects(
+    transferPath(
+      input,
+      "upload",
+      undefined,
+      async (): Promise<string> => {
+        copied = true;
+        return "ok";
+      },
+      async (paths: string[]): Promise<void> => {
+        assert.deepEqual(paths, [join(input, ".env")]);
+        await writeFile(join(project, ".gitignore"), "input/.env\n");
+      },
+    ),
+    /ignore rules/,
+  );
+  assert.equal(copied, false);
+
+  const output = join(project, "output");
+  let staged: string | undefined;
+  await assert.rejects(
+    transferPath(
+      output,
+      "download",
+      undefined,
+      async (snapshot: string): Promise<string> => {
+        staged = snapshot;
+        await mkdir(snapshot);
+        await writeFile(join(snapshot, "AGENTS.md"), "instructions");
+        return "ok";
+      },
+      async (paths: string[]): Promise<void> => {
+        assert.deepEqual(paths, [join(output, "AGENTS.md")]);
+        assert.ok(staged);
+        await symlink(join(input, ".env"), join(staged, "link"));
+      },
+    ),
+    /regular file/,
+  );
+  await assert.rejects(readdir(output), { code: "ENOENT" });
+  assert.ok(staged);
+  await assert.rejects(readdir(staged), { code: "ENOENT" });
 });
 
 test("Git directory rules protect new extraction targets even for empty trees", async (t: TestContext): Promise<void> => {

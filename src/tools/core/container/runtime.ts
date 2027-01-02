@@ -20,7 +20,7 @@ export type ContainerCommand =
   | { action: "cp"; args: [source: string, destination: string] }
   | { action: "stop"; args: [container: string] };
 
-export type ContainerRunner = Pick<ContainerRuntime, "run">;
+export type ContainerRunner = Pick<ContainerRuntime, "run" | "authorizeTree">;
 export type ContainerInspector = Pick<ContainerRuntime, "identity" | "capture">;
 
 // Only the runtime is ever a host executable. Keep draining both pipes even
@@ -65,6 +65,7 @@ async function invoke(
 
 export class ContainerRuntime {
   readonly instances = new ContainerInstances(this);
+  authorizeTree?: (api: ToolExecutionApi, context: ToolContext, paths: string[]) => Promise<void>;
   private readonly engine: Engine;
 
   private constructor(engine: Engine) {

@@ -47,24 +47,28 @@ export async function requestApproval(
         )
       : allChoices;
   const transfer = call.name === "copy_to_container" || call.name === "extract_container_files";
-  if (hasPath && !transfer && !session) {
+  if (hasPath && !transfer && (!session || session === "path")) {
     scopes.push({ decision: "session-path", label: "only this path" });
-    if (base)
+    if (base && !session)
       scopes.push({
         decision: "allow-from-base",
         label: `within ${clean(escapeTerminalText(base))}`,
       });
   }
-  if (session !== "once")
+  if (session !== "once" && session !== "path")
     scopes.push({
       decision: "session-tool",
-      label: session
-        ? `only this ${session}`
-        : transfer
-          ? "all containers and paths"
-          : hasPath
-            ? "all paths"
-            : "all calls",
+      label: transfer
+        ? "this container and both paths"
+        : session === "origin"
+          ? "this origin, plain pages only"
+          : session === "origin-query"
+            ? "this origin, page queries only"
+            : session
+              ? `only this ${session}`
+              : hasPath
+                ? "ordinary paths only"
+                : "all calls",
     });
   let scopeIndex = 0;
   let selected = choices.findIndex((choice: Choice): boolean => choice.decision === "deny");

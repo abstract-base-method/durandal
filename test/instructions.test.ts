@@ -208,7 +208,7 @@ test("denied and failed reads, symlinks and ignored instruction files never inje
   assert.deepEqual(notes(await chat.history()), []);
 });
 
-test("project instruction reads skip prompts while ordinary reads and aliases require authorization", async (t: TestContext): Promise<void> => {
+test("ask mode prompts for project instruction reads, ordinary reads and aliases", async (t: TestContext): Promise<void> => {
   const dir = await temporaryProject(t);
   await mkdir(join(dir, "src"));
   const root = join(dir, "AGENTS.md");
@@ -225,9 +225,9 @@ test("project instruction reads skip prompts while ordinary reads and aliases re
   });
   t.after((): Promise<void> => chat.close());
   const requested: ToolHookCall[] = [];
-  chat.permissions.prompt = async (call: ToolHookCall): Promise<"deny"> => {
+  chat.permissions.prompt = async (call: ToolHookCall): Promise<"once" | "deny"> => {
     requested.push(call);
-    return "deny";
+    return requested.length <= 2 ? "once" : "deny";
   };
   const prompts: (string | undefined)[] = [];
   faux.setResponses([
@@ -271,7 +271,7 @@ test("project instruction reads skip prompts while ordinary reads and aliases re
   assert.deepEqual(notes(await chat.history()), [root, local]);
   assert.deepEqual(
     requested.map((call: ToolHookCall): unknown => call.arguments["path"]),
-    [join(dir, "src", "code"), local, join(external, "AGENTS.md")],
+    [local, local, join(dir, "src", "code"), local, join(external, "AGENTS.md")],
   );
 });
 

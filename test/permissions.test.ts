@@ -124,7 +124,12 @@ test("deny-all and per-tool policies run before execution and grant only the req
   const denied = await toolFixture(t, { permissions: parsePolicy("deny-all") });
   assert.match(await denied.invoke("write_file", { path, content: "bad" }), /use is not available/);
   const { chat, invoke } = await toolFixture(t, {
-    permissions: parsePolicy("by-tool", ["read_file=allow", "write_content=deny"]),
+    project: root,
+    permissions: parsePolicy("by-tool", [
+      "read_file=allow",
+      "write_file=ask",
+      "write_content=deny",
+    ]),
   });
   let requests = 0;
   chat.permissions.prompt = async (): Promise<Approval> => {
@@ -244,7 +249,7 @@ test("allow-from-base is also available per tool and as a session grant", async 
   const root = await temporaryProject(t);
   const { chat, invoke } = await toolFixture(t, {
     project: await projectWithNotes(t),
-    permissions: parsePolicy("by-tool", ["read_file=allow-from-base"]),
+    permissions: parsePolicy("by-tool", ["read_file=allow-from-base", "read_content=ask"]),
   });
   const prompts: string[] = [];
   chat.permissions.prompt = async (call: ToolHookCall): Promise<Approval> => {
@@ -260,4 +265,86 @@ test("allow-from-base is also available per tool and as a session grant", async 
     /Permission denied/,
   );
   assert.deepEqual(prompts, ["read_content", "read_content"]);
+});
+
+test("broad session grants coexist with exact protected and external approvals", async (t: TestContext): Promise<void> => {
+  const project = await projectWithNotes(t);
+  const outside = join(await projectWithNotes(t), "second.txt");
+  await writeFile(join(project, ".env"), "private");
+  const { chat, invoke } = await toolFixture(t, { project, permissions: parsePolicy("ask") });
+  const requests: string[] = [];
+  const choices: Approval[] = [
+    "session-tool",
+    "session-path",
+    "deny",
+    "session-tool",
+    "session-path",
+  ];
+  chat.permissions.prompt = async (call: ToolHookCall): Promise<Approval> => {
+    requests.push(call.name);
+    return choices.shift() ?? "deny";
+  };
+  const read = (path: string): Promise<string> => invoke("read_file", { path });
+  assert.equal(await read("first.txt"), "first\n");
+  assert.equal(await read(".env"), "private");
+  assert.equal(await read(".env"), "private");
+  assert.equal(await read("second.txt"), "second\n");
+  assert.match(await invoke("read_content", { path: ".env", startLine: 1, endLine: 1 }), /denied/);
+  assert.match(await read(outside), /denied/);
+  assert.equal(await read(outside), "second\n");
+  assert.equal(await read(outside), "second\n");
+  assert.deepEqual(requests, ["read_file", "read_file", "read_content", "read_file", "read_file"]);
+});
+
+test("mandatory path prompts override configured allows and restrict session choices", async (t: TestContext): Promise<void> => {
+  const project = await projectWithNotes(t);
+  await mkdir(join(project, ".git"));
+  const { chat, invoke } = await toolFixture(t, {
+    project,
+    permissions: parsePolicy("by-tool", ["write_file=allow-all"]),
+  });
+  const prompts: string[] = [];
+  const choices: Approval[] = [
+    "session-path",
+    "session-tool",
+    "allow-from-base",
+    "deny",
+    "deny",
+    "deny",
+  ];
+  chat.permissions.prompt = async (call: ToolHookCall): Promise<Approval> => {
+    prompts.push(String(call.arguments["path"]));
+    return choices.shift() ?? "deny";
+  };
+  const write = (path: string): Promise<string> =>
+    invoke("write_file", { path, content: "updated" });
+  await write("AGENTS.md");
+  await write("AGENTS.md");
+  assert.equal(await readFile(join(project, "AGENTS.md"), "utf8"), "updated");
+  for (const path of ["SKILL.md", "durandal.toml", ".git/config", ".gitignore", ".env.local"]) {
+    assert.match(await write(path), /denied/);
+    await assert.rejects(readFile(join(project, path)), { code: "ENOENT" });
+  }
+  await write(".env.example");
+  assert.equal(await readFile(join(project, ".env.example"), "utf8"), "updated");
+  assert.equal(prompts.length, 6);
+});
+
+test("entering ask revokes positive grants while retaining session denials", async (t: TestContext): Promise<void> => {
+  const project = await projectWithNotes(t);
+  const { chat, invoke } = await toolFixture(t, {
+    project,
+    permissions: parsePolicy("by-tool", ["read_file=ask", "get_time=ask"]),
+  });
+  const choices: Approval[] = ["session-tool", "deny-session", "deny"];
+  chat.permissions.prompt = async (): Promise<Approval> => choices.shift() ?? "deny";
+  const read = (): Promise<string> => invoke("read_file", { path: "first.txt" });
+  assert.equal(await read(), "first\n");
+  await invoke("get_time", {});
+  chat.permissions.setMode("intelligent");
+  assert.equal(await read(), "first\n");
+  chat.permissions.setMode("ask");
+  assert.match(await read(), /denied/);
+  assert.match(await invoke("get_time", {}), /not available/);
+  assert.deepEqual(choices, []);
 });

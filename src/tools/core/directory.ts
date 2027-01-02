@@ -5,7 +5,7 @@ import type { Static } from "@earendil-works/pi-schema";
 import { sameInode } from "./file-identity.ts";
 import { Ignore } from "./ignore.ts";
 import type { directorySchema } from "./parameters.ts";
-import { checkRuntimePath } from "./runtime-path.ts";
+import { checkWritePath } from "./protected-path.ts";
 
 const MAX_DEPTH = 32;
 const MAX_ENTRIES = 20_000;
@@ -145,7 +145,7 @@ export const localDirectories: DirectoryReader & DirectoryWriter = {
   },
   async create(path: string, recursive: boolean): Promise<void> {
     const absolute = resolve(path);
-    checkRuntimePath(absolute);
+    await checkWritePath(absolute, true);
     if (!recursive) {
       await validateDirectory(dirname(absolute));
       await mkdir(absolute);

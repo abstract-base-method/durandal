@@ -125,14 +125,16 @@ write_file = "deny"`);
   assert.equal(merged.session, "notes");
   assert.equal(merged.launchLogo, false);
   assert.equal(merged.theme, themes.get("tokyonight"));
-  assert.deepEqual(merged.permissions, {
-    mode: "by-tool",
-    rules: new Map([
-      ["question", "allow"],
-      ["read_file", "allow"],
-      ["write_file", "deny"],
-    ]),
-  });
+  assert.deepEqual(
+    merged.permissions,
+    defaultPolicy(
+      new Map([
+        ["question", "allow"],
+        ["read_file", "allow"],
+        ["write_file", "deny"],
+      ]),
+    ),
+  );
   const cli = options({ ...env, DURANDAL_THEME: "system" }, [
     "--trust-project",
     "-m",
@@ -219,7 +221,7 @@ red = "#ff9988"`);
   assert.equal(themes.get("tokyonight-night")?.background, "#1a1b26");
 });
 
-test("tool overrides preserve other defaults unless by-tool is explicit", (t: TestContext): void => {
+test("tool overrides preserve other defaults even with explicit by-tool", (t: TestContext): void => {
   const { options, local } = fixture(t);
   local('[tools]\nread_file = "deny"');
   const defaultPermissions = options().permissions;
@@ -232,25 +234,22 @@ test("tool overrides preserve other defaults unless by-tool is explicit", (t: Te
   assert.equal(permissions.rules.get("read_file"), "deny");
   assert.equal(permissions.rules.get("question"), "ask");
   assert.equal(permissions.rules.get("list_directory"), "allow-from-base");
-  assert.deepEqual(options({}, ["--trust-project", "--permissions", "by-tool"]).permissions, {
-    mode: "by-tool",
-    rules: new Map([["read_file", "deny"]]),
-  });
+  assert.deepEqual(
+    options({}, ["--trust-project", "--permissions", "by-tool"]).permissions,
+    defaultPolicy(new Map([["read_file", "deny"]])),
+  );
 });
 
 test("changing permission modes clears inherited grants", (t: TestContext): void => {
   const { options, user, local } = fixture(t);
   user('permissions = "by-tool"\ntools.read_file = "allow"');
   local('permissions = "deny-all"');
-  assert.deepEqual(options().permissions, {
-    mode: "by-tool",
-    rules: new Map([["read_file", "allow"]]),
-  });
+  assert.deepEqual(options().permissions, defaultPolicy(new Map([["read_file", "allow"]])));
   assert.deepEqual(options({}, ["--trust-project"]).permissions, { mode: "deny-all" });
-  assert.deepEqual(options({ DURANDAL_CONFIG: '{"permissions":"by-tool"}' }).permissions, {
-    mode: "by-tool",
-    rules: new Map([["read_file", "allow"]]),
-  });
+  assert.deepEqual(
+    options({ DURANDAL_CONFIG: '{"permissions":"by-tool"}' }).permissions,
+    defaultPolicy(new Map([["read_file", "allow"]])),
+  );
 });
 
 test("config errors identify the source and --help remains accessible", (t: TestContext): void => {
@@ -436,10 +435,10 @@ test("allow-from-base parses in configuration, CLI and per-tool rules", (t: Test
   assert.deepEqual(options().permissions.mode, "by-tool");
   assert.deepEqual(options({}, ["--trust-project"]).permissions, { mode: "allow-from-base" });
   local('permissions = "by-tool"\ntools.read_file = "allow-from-base"');
-  assert.deepEqual(options({}, ["--trust-project"]).permissions, {
-    mode: "by-tool",
-    rules: new Map([["read_file", "allow-from-base"]]),
-  });
+  assert.deepEqual(
+    options({}, ["--trust-project"]).permissions,
+    defaultPolicy(new Map([["read_file", "allow-from-base"]])),
+  );
   assert.deepEqual(options({}, ["--permissions", "allow-from-base"]).permissions, {
     mode: "allow-from-base",
   });

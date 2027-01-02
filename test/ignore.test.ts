@@ -1,16 +1,17 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdir, symlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
 import { parsePolicy } from "../src/cli/parse-policy.ts";
 import { temporaryProject } from "./temporary-project.ts";
 import { toolFixture } from "./tool-fixture.ts";
 
-test("all read tools apply only Git ignore rules, even with blanket permission and without Git or ripgrep", async (t: TestContext): Promise<void> => {
+test("read tools honor Git ignore rules and content searches omit sensitive files with or without Git and ripgrep", async (t: TestContext): Promise<void> => {
   const path = await temporaryProject(t);
   await mkdir(join(path, "src"));
   await mkdir(join(path, "private"));
+  await mkdir(join(path, ".AWS"));
   await writeFile(join(path, ".gitignore"), "private/\n*.key\n!important.key\n/root-only\n");
   await writeFile(join(path, "src", ".gitignore"), "nested.txt\n!allowed.key\n");
   for (const name of [".ignore", ".rgignore", ".hgignore", ".svnignore"]) {
@@ -27,9 +28,13 @@ test("all read tools apply only Git ignore rules, even with blanket permission a
     "src/allowed.key",
     "src/root-only",
     ".visible",
+    ".env.local",
+    ".env.example",
+    ".AWS/config",
   ]) {
     await writeFile(join(path, file), "sentinel");
   }
+  await writeFile(join(path, "large.PEM"), "sentinel".repeat(150_000));
   await symlink(join(path, "private", "secret.txt"), join(path, "alias"));
   const { invoke } = await toolFixture(t, { permissions: parsePolicy("allow-all") });
   const { PATH: original } = process.env;
@@ -50,7 +55,6 @@ test("all read tools apply only Git ignore rules, even with blanket permission a
       for (const output of [
         await invoke("list_directory", args),
         await invoke("search_directory", { ...args, pattern: ".", target: "name" }),
-        await invoke("search_directory", { ...args, pattern: "sentinel", target: "content" }),
       ]) {
         assert.doesNotMatch(output, /private|plain\.key|nested\.txt|"root-only"/);
         for (const file of [
@@ -59,9 +63,32 @@ test("all read tools apply only Git ignore rules, even with blanket permission a
           "src/root-only",
           ".visible",
           "extra.txt",
+          ".env.local",
+          ".env.example",
+          ".AWS/config",
+          "large.PEM",
         ])
           assert.ok(output.includes(file), output);
       }
+      const content = await invoke("search_directory", {
+        ...args,
+        pattern: "sentinel",
+        target: "content",
+      });
+      assert.doesNotMatch(
+        content,
+        /private|plain\.key|nested\.txt|"root-only"|allowed\.key|important\.key|\.env\.local|\.AWS|large\.PEM/,
+      );
+      for (const file of ["src/root-only", ".visible", "extra.txt", ".env.example"])
+        assert.ok(content.includes(file), content);
+      assert.equal(
+        await invoke("search_directory", {
+          path: join(path, ".AWS"),
+          pattern: "sentinel",
+          target: "content",
+        }),
+        "[]",
+      );
     }
   } finally {
     if (original === undefined) Reflect.deleteProperty(process.env, "PATH");
@@ -89,7 +116,29 @@ test("Git worktrees honor repository excludes and nested negations", async (t: T
     /ignore rules/,
   );
   assert.equal(await invoke("read_file", { path: join(path, "sub", "keep.local") }), "visible");
+  for (const [name, args] of [
+    ["write_file", { path: join(path, "sub", "secret.local"), content: "changed" }],
+    [
+      "write_content",
+      { path: join(path, "sub", "secret.local"), startLine: 1, endLine: 1, content: "changed" },
+    ],
+    ["create_directory", { path: join(path, "blocked.local", "child"), recursive: true }],
+  ] as const) {
+    assert.match(await invoke(name, args), /ignore rules/);
+  }
+  assert.equal(await readFile(join(path, "sub", "secret.local"), "utf8"), "sensitive");
   const output = await invoke("list_directory", { path, recursive: true });
   assert.doesNotMatch(output, /secret\.local|"\.git"/);
   assert.match(output, /keep\.local/);
+  const config = join(path, ".git", "config");
+  const contents = "[core]\n\tbare = false\n";
+  assert.match(await invoke("write_file", { path: config, content: contents }), /Wrote/);
+  assert.equal(await readFile(config, "utf8"), contents);
+  assert.match(await invoke("read_file", { path: config }), /ignore rules/);
+  const hooks = join(path, ".git", "custom-hooks");
+  assert.match(await invoke("create_directory", { path: hooks }), /Directory ready/);
+  assert.doesNotMatch(
+    await invoke("list_directory", { path, recursive: true }),
+    /\.git\/|custom-hooks/,
+  );
 });

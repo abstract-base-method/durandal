@@ -81,6 +81,20 @@ export class Ignore {
   // Validate each ancestor before loading its rules so a nested invocation
   // cannot reopen a directory that a parent excluded.
   static async check(path: string, directory: boolean, signal?: AbortSignal): Promise<Ignore> {
+    return Ignore.checkPath(path, directory, false, signal);
+  }
+
+  // Git metadata is hidden from discovery, but is not itself a Git ignore rule.
+  static async checkWrite(path: string, directory: boolean, signal?: AbortSignal): Promise<void> {
+    await Ignore.checkPath(path, directory, true, signal);
+  }
+
+  private static async checkPath(
+    path: string,
+    directory: boolean,
+    includeGitMetadata: boolean,
+    signal?: AbortSignal,
+  ): Promise<Ignore> {
     checkRuntimePath(path);
     const scope = new Ignore();
     const parts: string[] = [];
@@ -96,6 +110,7 @@ export class Ignore {
         dirname(part),
         [{ name, isDirectory: (): boolean => part !== target || directory }],
         signal,
+        includeGitMetadata,
       );
       if (ignored.has(name)) throw new Error("Path excluded by Git ignore rules.");
     }
@@ -109,7 +124,12 @@ export class Ignore {
     return scope;
   }
 
-  async enter(dir: string, entries: Candidate[], signal?: AbortSignal): Promise<Set<string>> {
+  async enter(
+    dir: string,
+    entries: Candidate[],
+    signal?: AbortSignal,
+    includeGitMetadata: boolean = false,
+  ): Promise<Set<string>> {
     this.checkTime(signal);
     const gitDir = await marker(join(dir, ".git"));
     if (gitDir) {
@@ -134,9 +154,10 @@ export class Ignore {
       this.git && names.length ? await gitIgnored(dir, names, operationSignal) : undefined;
     this.checkTime(signal);
     const ignored = git ?? new Set<string>();
-    ignored.add(".git");
     for (const { name } of entries) {
-      if (name.toLowerCase() === runtimeDirectory) ignored.add(name);
+      const lower = name.toLowerCase();
+      if (lower === runtimeDirectory || (!includeGitMetadata && lower === ".git"))
+        ignored.add(name);
     }
     if (!git) {
       for (const entry of entries) {

@@ -1,5 +1,6 @@
 import { lstat } from "node:fs/promises";
 import { basename, join } from "node:path";
+import { sensitivePath } from "../core/protected-path.ts";
 import { TextFileFormatError, textFile } from "../core/text-file.ts";
 import type { Hit, SearchEngine } from "./engine.ts";
 import { createRegexMatcher } from "./safe-regex.ts";
@@ -36,6 +37,7 @@ export const nativeSearch: SearchEngine = async (directory, args, signal) => {
         continue;
       }
       const full = join(directory.root, path);
+      if (sensitivePath(full)) continue;
       const stat = await lstat(full);
       if (!stat.isFile() || stat.isSymbolicLink()) continue;
       if (stat.size > MAX_FILE_BYTES)

@@ -8,7 +8,7 @@ import { redactor } from "../src/chat/review-redaction.ts";
 const base = "/project";
 const input = {
   name: "read_file",
-  facts: { canonicalPath: "/project/.ENV" },
+  facts: { canonicalPath: "/project/.ENV", sensitivePath: true },
   args: {},
   unknown: new Set<string>(),
 };
@@ -20,8 +20,14 @@ test("case defaults, priority, field overrides and ties", (): void => {
     base,
   );
   assert.equal(match(input).action, "ask");
-  assert.equal(match({ ...input, facts: { canonicalPath: "/project/.env" } }).action, "review");
-  assert.equal(match({ ...input, facts: { canonicalPath: "/other/.env" } }).action, "ask");
+  assert.equal(
+    match({ ...input, facts: { canonicalPath: "/project/.env", sensitivePath: true } }).action,
+    "review",
+  );
+  assert.equal(
+    match({ ...input, facts: { canonicalPath: "/other/.env", sensitivePath: true } }).action,
+    "ask",
+  );
   assert.equal(
     eligibility({ rules: { example: { paths: [".ENV"], action: "review" } } }, base)(input).action,
     "ask",

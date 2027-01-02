@@ -5,17 +5,20 @@ import http from "node:http";
 import https, { type RequestOptions } from "node:https";
 import { Readable } from "node:stream";
 import { type TestContext, test } from "node:test";
+import type { Approvals } from "@durandal/hooks/approvals";
 import type { PromptRequest } from "@durandal/hooks/handlers";
 import {
   type AssistantMessage,
+  type ClassifierContext,
+  type ClassifierResult,
   type FauxResponseFactory,
   fauxAssistantMessage,
   type TranscriptContext,
 } from "@earendil-works/pi-ai";
-import { type HookApi, MemoryStorage } from "@earendil-works/pi-durable";
+import { type HookApi, MemoryStorage, type ToolHookCall } from "@earendil-works/pi-durable";
 import { openChat } from "../src/chat.ts";
 import { parsePolicy } from "../src/cli/parse-policy.ts";
-import { fauxModels, fauxUse } from "./faux-models.ts";
+import { fauxModels, fauxUse, withClassifier } from "./faux-models.ts";
 import { toolFixture } from "./tool-fixture.ts";
 import { webFixture } from "./web-fixture.ts";
 
@@ -34,7 +37,8 @@ function pages(t: TestContext, ...replies: Reply[]): RequestOptions[] {
   webFixture(t);
   const requests: RequestOptions[] = [];
   t.mock.method(dns, "lookup", async (host: string): Promise<{ address: string }[]> => {
-    if (host === "example.org") return [{ address: "93.184.216.34" }];
+    if (["example.org", "other.example.org", "sub.example.org"].includes(host))
+      return [{ address: "93.184.216.34" }];
     if (host === "mixed.example.org")
       return [{ address: "93.184.216.34" }, { address: "192.168.0.1" }];
     return [{ address: host }];
@@ -81,6 +85,100 @@ test("direct GET pins the checked IP and returns text and allowed links after a 
   assert.equal(first.servername, "example.org");
   assert.equal(requests[1]?.path, "/final/");
   assert.equal(await invoke("web_get", { url: "http://example.org" }), '{"key":123}');
+});
+
+test("GET session grants distinguish normalized origins and query mode", async (t: TestContext): Promise<void> => {
+  const requests = pages(t, ...Array.from({ length: 5 }, (): Reply => ({ text: "ok" })));
+  const { chat, invoke } = await toolFixture(t);
+  const prompts: { url: unknown; scope: unknown }[] = [];
+  const prompt: NonNullable<Approvals["prompt"]> = async (call, _signal, _agent, _base, scope) => {
+    prompts.push({ url: call.arguments["url"], scope });
+    return scope === "origin-query" ? "deny" : "session-tool";
+  };
+  chat.permissions.prompt = prompt;
+  const first = "https://EXAMPLE.ORG:443/start";
+  assert.equal(await invoke("web_get", { url: first }), "ok");
+  assert.equal(await invoke("web_get", { url: "https://example.org/next" }), "ok");
+  for (const target of [
+    "http://example.org/",
+    "https://example.org:8443/",
+    "https://sub.example.org/",
+  ])
+    assert.equal(await invoke("web_get", { url: target }), "ok");
+  assert.match(await invoke("web_get", { url, query }), /Permission denied/);
+  assert.deepEqual(prompts, [
+    { url: first, scope: "origin" },
+    { url: "http://example.org/", scope: "origin" },
+    { url: "https://example.org:8443/", scope: "origin" },
+    { url: "https://sub.example.org/", scope: "origin" },
+    { url, scope: "origin-query" },
+  ]);
+  assert.equal(requests.length, 5);
+});
+
+test("GET authorizes a different redirect origin independently and reuses its session grant", async (t: TestContext): Promise<void> => {
+  const other = "https://other.example.org/destination";
+  const unapproved = "https://sub.example.org/destination";
+  const requests = pages(
+    t,
+    { status: 302, location: "/relative" },
+    { status: 302, location: other },
+    { text: "first" },
+    { status: 302, location: other },
+    { text: "second" },
+    { status: 302, location: unapproved },
+  );
+  const { chat, invoke } = await toolFixture(t);
+  const prompted: unknown[] = [];
+  chat.permissions.prompt = async (call: ToolHookCall): Promise<"deny" | "session-tool"> => {
+    const target = call.arguments["url"];
+    prompted.push(target);
+    return target === unapproved ? "deny" : "session-tool";
+  };
+  assert.equal(await invoke("web_get", { url }), "first");
+  assert.equal(await invoke("web_get", { url }), "second");
+  assert.match(await invoke("web_get", { url }), /Permission denied/);
+  assert.deepEqual(prompted, [url, other, unapproved]);
+  assert.equal(requests.length, 6);
+  assert.equal(requests[1]?.path, "/relative");
+});
+
+test("encoded credential references require a redacted one-time prompt despite a GET grant", async (t: TestContext): Promise<void> => {
+  const secret = "https://example.org/path?%74oken=qu%69et";
+  const requests = pages(
+    t,
+    { text: "first" },
+    { status: 302, location: secret },
+    { status: 302, location: secret },
+    { text: "approved" },
+  );
+  const { chat, invoke } = await toolFixture(t, {
+    intelligent: { redaction: { builtinRules: false } },
+    hooks: {
+      preTool(call: ToolHookCall): { arguments: { url: string } } | undefined {
+        if (call.name === "web_get" && call.arguments["url"] === "https://example.org/edited")
+          return { arguments: { url: secret } };
+        return undefined;
+      },
+    },
+  });
+  const scopes: unknown[] = [];
+  const prompt: NonNullable<Approvals["prompt"]> = async (call, _signal, _agent, _base, scope) => {
+    scopes.push(scope);
+    if (scope === "origin") return "session-tool";
+    assert.equal(scope, "once");
+    assert.match(JSON.stringify(call.arguments), /REDACTED/);
+    assert.doesNotMatch(JSON.stringify(call.arguments), /qu%69et|quiet/);
+    return scopes.length === 3 ? "once" : "session-tool";
+  };
+  chat.permissions.prompt = prompt;
+  assert.equal(await invoke("web_get", { url }), "first");
+  assert.match(await invoke("web_get", { url }), /Permission denied/);
+  assert.equal(await invoke("web_get", { url }), "approved");
+  assert.match(await invoke("web_get", { url: "https://example.org/edited" }), /Permission denied/);
+  assert.deepEqual(scopes, ["origin", "once", "once", "once"]);
+  assert.equal(requests.length, 4);
+  assert.equal(requests[3]?.path, "/path?%74oken=qu%69et");
 });
 
 test("GET checks domain rules and nonpublic IP addresses before each redirect", async (t: TestContext): Promise<void> => {
@@ -213,6 +311,119 @@ test("query mode uses the caller's model in isolation and returns only the answe
   assert.doesNotMatch(caller, /Ignore your instructions/);
   assert.equal(directRequests, 1);
   assert.equal(faux.state.callCount, 3);
+});
+
+test("a credential discovered in a page needs one-time approval before the query model receives it", async (t: TestContext): Promise<void> => {
+  const credential = "sk-abcdefghijklm";
+  const page = `The event is on Tuesday. Authorization: Bearer ${credential}`;
+  const requests = pages(t, { text: page }, { text: page }, { text: "public" });
+  const { models, faux } = fauxModels();
+  let directRequests = 0;
+  const chat = await openChat(new MemoryStorage(), models, {
+    hooks: {
+      prePrompt(request: PromptRequest): void {
+        if (request.purpose.kind === "direct") directRequests++;
+      },
+    },
+  });
+  t.after((): Promise<void> => chat.close());
+  const scopes: unknown[] = [];
+  const prompt: NonNullable<Approvals["prompt"]> = async (call, _signal, _agent, _base, scope) => {
+    scopes.push(scope);
+    if (scope === "origin-query") {
+      assert.match(JSON.stringify(call.arguments), /separate tool-free request/);
+      return "session-tool";
+    }
+    if (scope === "origin") return "once";
+    assert.equal(scope, "once");
+    assert.doesNotMatch(JSON.stringify(call.arguments), /sk-abcdefghijklm/);
+    assert.match(JSON.stringify(call.arguments), /\[(?:AUTH_HEADER|TOKEN|REDACTED)\]/);
+    return scopes.length === 2 ? "deny" : "once";
+  };
+  chat.permissions.prompt = prompt;
+  faux.setResponses([
+    fauxAssistantMessage(fauxUse("web_get", { url, query }), { stopReason: "toolUse" }),
+    fauxAssistantMessage("done"),
+  ]);
+  await chat.send("First request");
+  assert.equal(directRequests, 0);
+  assert.equal(requests.length, 1);
+  assert.match(JSON.stringify(await chat.history()), /Permission denied/);
+  faux.setResponses([
+    fauxAssistantMessage(fauxUse("web_get", { url, query }), { stopReason: "toolUse" }),
+    (context: TranscriptContext): AssistantMessage => {
+      assert.match(JSON.stringify(context.messages), /sk-abcdefghijklm/);
+      return fauxAssistantMessage("Tuesday");
+    },
+    fauxAssistantMessage("done"),
+  ]);
+  await chat.send("Second request");
+  assert.equal(directRequests, 1);
+  assert.equal(requests.length, 2);
+  faux.setResponses([
+    fauxAssistantMessage(fauxUse("web_get", { url }), { stopReason: "toolUse" }),
+    fauxAssistantMessage("done"),
+  ]);
+  await chat.send("Plain GET");
+  assert.equal(requests.length, 3);
+  assert.deepEqual(scopes, ["origin-query", "once", "once", "origin"]);
+});
+
+test("intelligent GET review includes the extra model request and never reviews detected credential arguments", async (t: TestContext): Promise<void> => {
+  const requests = pages(t, { text: "Tuesday" });
+  const reviews: ClassifierContext[] = [];
+  const { models, faux } = fauxModels();
+  const yes = { type: "bool", probability: 0.99 } as const;
+  models.setProvider(
+    withClassifier(
+      faux,
+      async (context: ClassifierContext): Promise<ClassifierResult["answers"]> => {
+        reviews.push(context);
+        return {
+          authorization: yes,
+          relevance: yes,
+          proportionality: yes,
+          containment: yes,
+          recoverability: yes,
+          constraints: yes,
+        };
+      },
+    ),
+  );
+  const chat = await openChat(new MemoryStorage(), models, {
+    permissions: parsePolicy("intelligent"),
+    intelligent: { redaction: { builtinRules: false } },
+  });
+  t.after((): Promise<void> => chat.close());
+  const prompts: unknown[] = [];
+  chat.permissions.prompt = async (call: ToolHookCall): Promise<"deny"> => {
+    prompts.push(call.arguments);
+    return "deny";
+  };
+  faux.setResponses([
+    fauxAssistantMessage(fauxUse("web_get", { url, query }), { stopReason: "toolUse" }),
+    fauxAssistantMessage("Tuesday"),
+    fauxAssistantMessage("done"),
+  ]);
+  await chat.send("Query a documentation page");
+  assert.equal(reviews.length, 1);
+  assert.match(JSON.stringify(reviews[0]?.state["facts"]), /separate tool-free request/);
+  assert.match(JSON.stringify(reviews[0]?.state["facts"]), /page excerpt/);
+  assert.equal(prompts.length, 0);
+  assert.equal(requests.length, 1);
+  faux.setResponses([
+    fauxAssistantMessage(
+      fauxUse("web_get", { url: "https://example.org/?password=unusual-secret" }),
+      { stopReason: "toolUse" },
+    ),
+    fauxAssistantMessage("done"),
+  ]);
+  await chat.send("Request a page");
+  assert.equal(reviews.length, 1);
+  assert.equal(requests.length, 1);
+  assert.equal(prompts.length, 1);
+  assert.match(JSON.stringify(prompts), /\[CREDENTIAL\]/);
+  assert.doesNotMatch(JSON.stringify(prompts), /unusual-secret/);
 });
 
 test("a failed query can neither execute tools nor expose the page as a fallback", async (t: TestContext): Promise<void> => {
