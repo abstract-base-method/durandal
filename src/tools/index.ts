@@ -48,6 +48,7 @@ import { writeFile } from "./write-file/index.ts";
 export { SessionTimers } from "./clock/timers.ts";
 export { traversalDepth } from "./core/directory.ts";
 export { agentInstructions, filePaths, type InstructionFile } from "./core/index.ts";
+export { checkWritePath, protectedWrite, sensitivePath } from "./core/protected-path.ts";
 export type { AgentRequest, Transit } from "./subagent/index.ts";
 export { assignTodoAgent, todoDocument } from "./todo/document.ts";
 export { plan as todoPlan } from "./todo/plan.ts";
@@ -169,6 +170,7 @@ interface DiscoveryOptions extends WebToolOptions {
   enabled(name: string): boolean;
   signal?: AbortSignal;
   onSearchLaunch?: SearchLaunchObserver;
+  authorizeTree?: ContainerRuntime["authorizeTree"];
 }
 
 export async function discoverTools({
@@ -176,6 +178,7 @@ export async function discoverTools({
   signal,
   web = new WebPolicy(),
   onSearchLaunch,
+  authorizeTree,
 }: DiscoveryOptions): Promise<ToolCatalog> {
   const approvalDetails = new Map<string, JsonObject>();
   const localSearch = web.searxngUrl === undefined;
@@ -186,6 +189,7 @@ export async function discoverTools({
     return { registrations: [], approvalDetails };
   const runtime = await ContainerRuntime.detect(signal);
   if (!runtime) return { registrations: [], approvalDetails };
+  if (authorizeTree) runtime.authorizeTree = authorizeTree;
   const registrations = containerTools.map(
     (tool: OptionalTool<ContainerRuntime>): ToolRegistration => tool.register(runtime),
   );

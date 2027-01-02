@@ -9,14 +9,17 @@ const schema = obj({
   path: parameters.path,
 });
 
-const execute: ToolExecutor<typeof schema, ContainerRunner> = (args, runtime, context, api) =>
-  transferPath(
+const execute: ToolExecutor<typeof schema, ContainerRunner> = (args, runtime, context, api) => {
+  const { authorizeTree } = runtime;
+  return transferPath(
     args.path,
     "download",
     context.abortSignal,
     (file: string): Promise<string> =>
       runtime.run({ action: "cp", args: [`${args.container}:${args.source}`, file] }, context, api),
+    authorizeTree && ((paths: string[]): Promise<void> => authorizeTree(api, context, paths)),
   );
+};
 
 export const extractContainerFiles = {
   name: "extract_container_files",

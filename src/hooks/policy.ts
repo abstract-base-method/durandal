@@ -13,18 +13,23 @@ type ToolPolicy = {
   overrides?: ReadonlyMap<string, Rule>;
   mode: "by-tool";
   rules: ReadonlyMap<string, Rule>;
-  containerDefaults?: ReadonlySet<string>;
 };
 export type Policy =
   { mode: (typeof blanketModes)[number]; overrides?: ReadonlyMap<string, Rule> } | ToolPolicy;
+
+const utilities = new Set([
+  "get_time",
+  "start_timer",
+  "list_timers",
+  "stop_timer",
+  "question",
+  "subagent",
+]);
 
 export function defaultPolicy(overrides: ReadonlyMap<string, Rule> = new Map()): ToolPolicy {
   return {
     mode: "by-tool",
     overrides,
-    containerDefaults: new Set(
-      ["list_containers", "stop_container"].filter((name: string): boolean => !overrides.has(name)),
-    ),
     rules: new Map<string, Rule>([
       ["read_file", "allow-from-base"],
       ["write_file", "allow-from-base"],
@@ -33,12 +38,7 @@ export function defaultPolicy(overrides: ReadonlyMap<string, Rule> = new Map()):
       ["list_directory", "allow-from-base"],
       ["search_directory", "allow-from-base"],
       ["create_directory", "allow-from-base"],
-      ["get_time", "allow"],
-      ["start_timer", "allow"],
-      ["list_timers", "allow"],
-      ["stop_timer", "allow"],
-      ["question", "allow"],
-      ["subagent", "allow"],
+      ...Array.from(utilities, (tool: string): [string, Rule] => [tool, "allow"]),
       ["web_search", "ask"],
       ["web_get", "ask"],
       ["list_containers", "ask"],
@@ -52,14 +52,19 @@ export function defaultPolicy(overrides: ReadonlyMap<string, Rule> = new Map()):
   };
 }
 
-export function policyRule(policy: Policy, name: string, automatic: boolean = false): Rule {
+export function policyRule(
+  policy: Policy,
+  name: string,
+  automatic: boolean = false,
+  custom: boolean = false,
+): Rule {
   // Reserved planner; delegated work is checked separately as subagent.
   if (name === "todo") return "allow";
   const override = policy.overrides?.get(name);
   if (override === "deny") return "deny";
   switch (policy.mode) {
     case "intelligent":
-      return override ?? "ask";
+      return override ?? (!custom && (utilities.has(name) || automatic) ? "allow" : "ask");
     case "allow-all":
     case "allow-from-base":
     case "ask":
@@ -67,7 +72,9 @@ export function policyRule(policy: Policy, name: string, automatic: boolean = fa
     case "deny-all":
       return "deny";
     case "by-tool":
-      if (automatic && policy.containerDefaults?.has(name)) return "allow";
+      // An embedded catalog must opt into allowances, even for familiar names.
+      if (custom) return (policy.overrides ?? policy.rules).get(name) ?? "ask";
+      if (automatic && policy.overrides && !override) return "allow";
       return policy.rules.get(name) ?? "ask";
   }
 }

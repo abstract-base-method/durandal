@@ -1,7 +1,13 @@
 import { isDeepStrictEqual } from "node:util";
 import type { Context } from "@earendil-works/chord/context";
 import { copyJson, isJsonValue } from "@earendil-works/chord/json";
-import type { HookApi, TaskId, ToolHookCall, ToolRegistration } from "@earendil-works/pi-durable";
+import type {
+  HookApi,
+  JsonObject,
+  TaskId,
+  ToolHookCall,
+  ToolRegistration,
+} from "@earendil-works/pi-durable";
 import type { ToolServices } from "./defaults.ts";
 import type { PermissionDecision, Permissions } from "./permissions.ts";
 
@@ -11,15 +17,16 @@ interface Authorization {
   call: ToolHookCall;
   api: HookApi;
   decision: ApprovedDecision;
+  redirect?: ApprovedDecision;
 }
 
 export class ToolDispatch {
   private readonly authorizations = new Map<TaskId, Authorization>();
 
-  private readonly permissions: Pick<Permissions, "mode" | "enabled">;
+  private readonly permissions: Permissions;
   private readonly services: ToolServices;
 
-  constructor(permissions: Pick<Permissions, "mode" | "enabled">, services: ToolServices) {
+  constructor(permissions: Permissions, services: ToolServices) {
     this.permissions = permissions;
     this.services = services;
   }
@@ -44,13 +51,72 @@ export class ToolDispatch {
     if ((await decision.pathsChanged()) || (decision.verify && !(await decision.verify())))
       throw new Error(`Permission denied for ${name}.`);
     ctx.abortSignal?.throwIfAborted();
-    if (
-      !this.permissions.enabled(name) ||
-      ((decision.basis === "policy" || decision.basis === "intelligent") && !decision.isCurrent())
-    ) {
+    if (!this.permissions.enabled(name) || !decision.isCurrent()) {
       throw new Error(`Permission denied for ${name}.`);
     }
   }
+
+  // These destinations are only known after a redirect or a private transfer stage.
+  // Bind the additional decision to the running task, never to model-supplied metadata.
+  readonly authorize = async (
+    id: TaskId,
+    ctx: Context,
+    request: { stage: "tree"; paths: string[] } | { stage: "redirect" | "page"; args: JsonObject },
+  ): Promise<void> => {
+    const approved = this.authorizations.get(id);
+    if (!approved) throw new Error("No active tool authorization.");
+    const { call, api, decision } = approved;
+    const { name } = call;
+    await this.validate(name, decision, ctx);
+    if (this.permissions.mode === "allow-all") return;
+    if (request.stage === "tree") {
+      if (name !== "copy_to_container" && name !== "extract_container_files")
+        throw new Error("Unexpected transfer approval.");
+      await this.permissions.confirm(
+        { ...call, arguments: { ...call.arguments, protectedPaths: request.paths } },
+        api,
+        ctx,
+        "Protected files in this transfer",
+      );
+    } else {
+      if (name !== "web_get") throw new Error("Unexpected web approval.");
+      const { args } = request;
+      if (approved.redirect) await this.validate(name, approved.redirect, ctx);
+      if (request.stage === "page") {
+        const page = args["page"];
+        if (typeof page !== "string") throw new Error("Missing page text.");
+        if (this.permissions.inspectWeb({ page })) {
+          const preview = this.permissions.inspectWeb(args);
+          if (!preview) throw new Error("Cannot redact page.");
+          await this.permissions.confirm(
+            { ...call, arguments: preview },
+            api,
+            ctx,
+            "Sensitive page excerpt for the calling model",
+          );
+        }
+      } else {
+        const previous = (approved.redirect ?? decision).arguments["url"];
+        const next = args["url"];
+        if (typeof previous !== "string" || typeof next !== "string")
+          throw new Error("Missing URL.");
+        if (
+          new URL(previous).origin !== new URL(next).origin ||
+          this.permissions.inspectWeb({ url: next })
+        ) {
+          const redirect = await this.permissions.check(
+            { name, type: "toolCall", id: call.id, arguments: args },
+            api,
+            ctx,
+          );
+          if (redirect.kind === "deny") throw new Error(redirect.block);
+          approved.redirect = redirect;
+        }
+      }
+      if (approved.redirect) await this.validate(name, approved.redirect, ctx);
+    }
+    await this.validate(name, decision, ctx);
+  };
 
   wrap(tool: ToolRegistration): ToolRegistration {
     const execute: ToolRegistration["execute"] = async (args, api, ctx) => {

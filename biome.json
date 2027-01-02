@@ -4,6 +4,7 @@
     "includes": [
       "**",
       "!!**/.durandal",
+      "!!**/.direnv",
       "!!**/dist",
       "!!**/coverage",
       "!!**/node_modules",

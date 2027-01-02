@@ -9,15 +9,14 @@ export interface Containers {
 
 type Access = { owned?: boolean } & (
   | { scope?: never; automatic?: boolean; pinned?: JsonObject }
-  | { scope: "once"; pinned: JsonObject; automatic?: never }
-  | { scope: "container"; id: string; pinned: JsonObject; automatic?: never }
+  | { scope: "container" | "transfer"; id: string; pinned: JsonObject; automatic?: never }
   | { scope: "image"; id: string | undefined; pinned?: JsonObject; automatic?: never }
 );
 
 export async function containerAccess(
   containers: Containers | undefined,
   name: string,
-  { all, image, container }: JsonObject,
+  { all, image, container, path, source, target }: JsonObject,
   signal?: AbortSignal,
 ): Promise<Access> {
   if (!containers) return {};
@@ -34,9 +33,13 @@ export async function containerAccess(
   ) {
     const { id, owned } = await containers.container(container, signal);
     const pinned = { container: id };
-    if (name !== "exec_container")
-      return { owned, automatic: name === "stop_container" && owned, pinned };
-    return owned ? { owned, scope: "container", id, pinned } : { owned, scope: "once", pinned };
+    if (name === "copy_to_container" || name === "extract_container_files") {
+      const remote = name === "copy_to_container" ? target : source;
+      if (typeof path !== "string" || typeof remote !== "string")
+        throw new Error("Invalid container transfer paths.");
+      return { owned, scope: "transfer", id: JSON.stringify([id, path, remote]), pinned };
+    }
+    return { owned, scope: "container", id, pinned };
   }
   return {};
 }

@@ -15,6 +15,7 @@ import {
   type ToolHookCall,
 } from "@earendil-works/pi-durable";
 import { obj } from "@earendil-works/pi-schema";
+import { SessionStore } from "../src/chat/session-store.ts";
 import { openChat } from "../src/chat.ts";
 import { fauxModels, fauxUse } from "./faux-models.ts";
 import { temporaryProject } from "./temporary-project.ts";
@@ -27,7 +28,7 @@ test("a round checks all batches and scripts before the first effect, including 
   const path = join(project, "notes");
   const { models, faux } = fauxModels();
   const events: string[] = [];
-  const chat = await openChat(new MemoryStorage(), models, {
+  const chat = await openChat(new SessionStore("round", project), models, {
     permissions: { mode: "by-tool", rules: new Map([["create_directory", "allow"]]) },
     hooks: {
       postTool(call: ToolHookCall): undefined {
@@ -203,7 +204,7 @@ test("aborting a pending approval leaves earlier calls unexecuted", {
 
 test("script session decisions skip matching prompts and preserve individual results", async (t: TestContext): Promise<void> => {
   const project = await temporaryProject(t);
-  const { chat, request } = await toolFixture(t, { permissions: { mode: "ask" } });
+  const { chat, request } = await toolFixture(t, { project, permissions: { mode: "ask" } });
   const prompts: string[] = [];
   chat.permissions.prompt = async (call: ToolHookCall): Promise<Approval> => {
     prompts.push(call.name);
@@ -235,6 +236,7 @@ test("script session decisions skip matching prompts and preserve individual res
 test("a change to ask invalidates queued policy approval but preserves an explicit approval", async (t: TestContext): Promise<void> => {
   const project = await temporaryProject(t);
   const { chat, request } = await toolFixture(t, {
+    project,
     permissions: { mode: "by-tool", rules: new Map([["write_file", "allow"]]) },
   });
   const file = join(project, "note");

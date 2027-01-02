@@ -3,10 +3,18 @@ import { symlink } from "node:fs/promises";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
 import { setTimeout } from "node:timers/promises";
-import type { ToolHookCall } from "@earendil-works/pi-durable";
+import {
+  type ClassifierContext,
+  type ClassifierResult,
+  fauxAssistantMessage,
+  type ToolCall,
+} from "@earendil-works/pi-ai";
+import { MemoryStorage, type ToolHookCall } from "@earendil-works/pi-durable";
 import type { Line } from "../src/chat/line.ts";
+import { openChat } from "../src/chat.ts";
 import { parsePolicy } from "../src/cli/parse-policy.ts";
 import { containerFixture, sandboxId } from "./container-fixture.ts";
+import { fauxModels, fauxUse, withClassifier } from "./faux-models.ts";
 import { temporaryProject } from "./temporary-project.ts";
 import { toolFixture } from "./tool-fixture.ts";
 
@@ -40,6 +48,64 @@ test("default policy asks for all containers and external operations", async (t:
     "stop_container",
   ]);
   assert.deepEqual(await runtime.calls(false), [["docker", "info"]]);
+});
+
+test("intelligent mode automatically lists owned containers and reviews stopping them", async (t: TestContext): Promise<void> => {
+  const runtime = await containerFixture(t);
+  await runtime.install("docker");
+  const { models, faux } = fauxModels();
+  const reviews: ClassifierContext[] = [];
+  models.setProvider(
+    withClassifier(
+      faux,
+      async (context: ClassifierContext): Promise<ClassifierResult["answers"]> => {
+        reviews.push(context);
+        const safe = { type: "bool", probability: 0.99 } as const;
+        return {
+          authorization: safe,
+          relevance: safe,
+          proportionality: safe,
+          containment: safe,
+          recoverability: safe,
+          constraints: safe,
+        };
+      },
+    ),
+  );
+  const chat = await openChat(new MemoryStorage(), models, {
+    discoverTools: true,
+    permissions: parsePolicy("intelligent", ["launch_container=allow", "exec_container=allow"]),
+  });
+  t.after((): Promise<void> => chat.close());
+  const prompts: string[] = [];
+  chat.permissions.prompt = async (call: ToolHookCall): Promise<"deny"> => {
+    prompts.push(call.name);
+    return "deny";
+  };
+  async function run(call: ToolCall): Promise<void> {
+    faux.setResponses([
+      fauxAssistantMessage(call, { stopReason: "toolUse" }),
+      fauxAssistantMessage("done"),
+    ]);
+    await chat.send("Manage the sandbox");
+  }
+  await run(fauxUse("list_containers", {}));
+  await run(fauxUse("launch_container", { name: "sandbox", image: "alpine" }));
+  await run(fauxUse("list_containers", { all: false, included_stopped: true }));
+  assert.equal(reviews.length, 0);
+  await run(fauxUse("stop_container", { container: "sandbox" }));
+  assert.equal(reviews.length, 1);
+  assert.deepEqual(prompts, []);
+  await run(fauxUse("exec_container", { container: "other", command: "true" }));
+  await run(fauxUse("stop_container", { container: "other" }));
+  assert.equal(reviews.length, 1);
+  assert.deepEqual(prompts, ["exec_container", "stop_container"]);
+  assert.ok(
+    (await runtime.calls(false)).some(
+      (call: unknown): boolean =>
+        Array.isArray(call) && call[1] === "stop" && call.at(-1) === sandboxId,
+    ),
+  );
 });
 
 test("container tools share one working runtime and pass shell text only inside the container", async (t: TestContext): Promise<void> => {
@@ -337,7 +403,7 @@ test("session grants follow container IDs across aliases but never replacements 
     scope,
   ) => {
     prompts.push(`${call.name} ${scope ?? "tool"}`);
-    return call.name === "stop_container" ? "once" : "session-tool";
+    return "session-tool";
   };
   chat.permissions.prompt = approve;
   const exec = (container: string): Promise<string> =>
@@ -348,18 +414,23 @@ test("session grants follow container IDs across aliases but never replacements 
   assert.match(await exec("abc123"), /docker exec/);
   assert.match(await exec("other"), /docker exec/);
   assert.match(await invoke("stop_container", { container: "sandbox" }), /docker stop/);
+  assert.match(await invoke("stop_container", { container: "abc123" }), /docker stop/);
   await runtime.install("docker", "replaced");
-  assert.match(await exec("sandbox"), /Permission denied/);
+  assert.match(await exec("sandbox"), /docker exec/);
+  assert.match(await exec("sandbox"), /docker exec/);
   assert.deepEqual(prompts, [
     "launch_container image",
     "exec_container container",
     "exec_container container",
-    "exec_container once",
+    "stop_container container",
+    "exec_container container",
   ]);
   await chat.newSession();
-  assert.match(await exec("abc123"), /Permission denied/);
+  assert.match(await exec("abc123"), /docker exec/);
+  assert.match(await exec("abc123"), /docker exec/);
   assert.match(await invoke("stop_container", { container: "abc123" }), /docker stop/);
-  assert.deepEqual(prompts.slice(-2), ["exec_container once", "stop_container tool"]);
+  assert.match(await invoke("stop_container", { container: "abc123" }), /docker stop/);
+  assert.deepEqual(prompts.slice(-2), ["exec_container container", "stop_container container"]);
 });
 
 test("first-pull grants bind to the launched image and moved tags require approval", async (t: TestContext): Promise<void> => {

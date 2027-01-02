@@ -331,8 +331,8 @@ test("child calls use the root request and the current provider until a queued s
     fauxAssistantMessage("done"),
   ]);
   await chat.send("Delegate saving the note");
-  assert.equal(reviews.length, 2);
-  const { agent, userRequests } = reviews[1]?.state ?? {};
+  assert.equal(reviews.length, 1);
+  const { agent, userRequests } = reviews[0]?.state ?? {};
   assert.match(String(agent), /^agent-/);
   assert.deepEqual(userRequests, ["Delegate saving the note"]);
   assert.equal(await readFile(path, "utf8"), "child");
@@ -380,6 +380,16 @@ test("batch, code, questions and conversation evidence preserve disclosure bound
       reviews.push(context);
       return lowRisk;
     },
+    {
+      permissions: {
+        mode: "intelligent",
+        overrides: new Map([
+          ["get_time", "ask"],
+          ["list_timers", "ask"],
+          ["question", "ask"],
+        ]),
+      },
+    },
   );
   chat.questions.prompt = async (): Promise<[{ answer: string }]> => [{ answer: "blue" }];
   faux.setResponses([fauxAssistantMessage("Pick A or B")]);
@@ -422,7 +432,7 @@ test("manual rules, timeouts and missing evidence prompt without stopping the ch
       return lowRisk;
     }),
   );
-  const chat = await openChat(new MemoryStorage(), models, {
+  const chat = await openChat(new SessionStore("review", await temporaryProject(t)), models, {
     permissions: { mode: "intelligent" },
     intelligent: { timeoutMs: 60, contextBytes: 8192 },
   });
@@ -558,4 +568,50 @@ test("cancelling a picker blocks pending requests until another selection", {
   assert.equal(first.state.callCount, 0);
   assert.equal(next.state.callCount, 0);
   assertFirstProvider(chat);
+});
+
+test("intelligent utilities skip review while protected targets always require an exact human grant", async (t: TestContext): Promise<void> => {
+  const project = await temporaryProject(t);
+  let reviews = 0;
+  const { chat, faux, prompts } = await reviewSession(
+    t,
+    project,
+    async (): Promise<Answers> => {
+      reviews++;
+      return lowRisk;
+    },
+    { intelligent: { builtinRules: false } },
+  );
+  chat.questions.prompt = async (): Promise<[{ answer: string }]> => [{ answer: "yes" }];
+  faux.setResponses([
+    fauxAssistantMessage(
+      fauxToolCall("use", {
+        calls: [
+          { name: "get_time" },
+          { name: "start_timer", args: { name: "timer" } },
+          { name: "list_timers" },
+          { name: "stop_timer", args: { name: "timer" } },
+          { name: "subagent", args: { action: "list" } },
+          { name: "question", args: { questions: [{ question: "Ready?", type: "text" }] } },
+        ],
+      }),
+      { stopReason: "toolUse" },
+    ),
+    fauxAssistantMessage("ok"),
+  ]);
+  await chat.send("Check time and ask");
+  assert.equal(reviews, 0);
+  assert.deepEqual(prompts, []);
+  await write(chat, faux, ".env", "private");
+  await write(chat, faux, "AGENTS.md", "changed");
+  assert.equal(reviews, 0);
+  assert.deepEqual(prompts, ["write_file", "write_file"]);
+  await assert.rejects(readFile(join(project, ".env")), { code: "ENOENT" });
+  await write(chat, faux, ".env.example", "sample");
+  assert.equal(reviews, 1);
+  assert.equal(await readFile(join(project, ".env.example"), "utf8"), "sample");
+  chat.permissions.setMode("ask");
+  await write(chat, faux, "notes", "ask");
+  assert.equal(reviews, 1);
+  assert.equal(prompts.length, 3);
 });

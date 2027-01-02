@@ -51,15 +51,15 @@
 # [turnBudget]
 # goalReviews = 8
 
-## In intelligent mode only explicit overrides apply. An ask rule or an
-## allow-from-base miss enters eligibility. Grants bypass it. Denials win.
+## Intelligent mode runs timers, time, questions, subagents and session listings directly.
+## Tool-specific ask enters review. Top-level ask never uses intelligent review.
 ## To override the defaults below, uncomment [tools] and the rules you want to change.
-## Setting permissions = "by-tool" explicitly makes unlisted tools default to "ask".
+## Explicit by-tool keeps unlisted defaults. Only blanket allow-all skips mandatory prompts.
 ## Each rule accepts one of the following values.
 ##   "ask"              Ask before running this tool.
 ##   "allow-from-base"  Allow paths within the launch directory and ask otherwise.
 ##   "deny"             Block this tool.
-##   "allow-all"        Allow this tool without asking.
+##   "allow-all"        Allow ordinary calls subject to mandatory checks.
 ##   "allow"            Alias for "allow-all".
 # [tools]
 # read_file = "allow-from-base"
@@ -83,7 +83,7 @@
 # exec_container = "ask"
 # copy_to_container = "ask"
 # extract_container_files = "ask"
-## Omit this override to stop containers launched in this session without asking.
+## Stopping a session container can remove it. The default requires approval.
 # stop_container = "ask"
 
 ## Omit searxngUrl to use a pinned, shared Docker or Podman container when search is authorized.
@@ -126,7 +126,7 @@
 
 ## Intelligent mode only. Each check must reach threshold. The context budget
 ## is UTF-8 bytes of review state. Missing evidence or timeout opens a prompt.
-## Set builtinRules to false for a clean slate. The fallback is review or ask.
+## Disabling built-in review rules leaves mandatory path, container and web checks in place.
 # [intelligent]
 # threshold = 0.95
 # timeoutMs = 30000
@@ -157,13 +157,13 @@
 
 ## Protect environment files, credentials and private key material.
 # [intelligent.rules.sensitive-files]
-# paths = ["/**/.env","/**/.env.*","/**/.ssh","/**/.aws","/**/.ssh/**","/**/.aws/**","/**/credentials","/**/credentials/**","/**/secrets","/**/secrets/**","/**/secret","/**/id_rsa","/**/id_ed25519","/**/*.pem","/**/*.key","/**/*.p12","/**/*.pfx"]
+# facts = { sensitivePath = true }
 # action = "ask"
 
 ## Protect project instructions, configuration and Git metadata from changes.
 # [intelligent.rules.protected-writes]
-# tools = ["write_file","write_content","extract_container_files"]
-# paths = ["/**/AGENTS.md","/**/SKILL.md","/**/durandal.toml","/**/.git/**"]
+# tools = ["write_file","write_content","create_directory","extract_container_files"]
+# facts = { protectedPath = true }
 # action = "ask"
 
 ## Prompt before executing, stopping or transferring to or from a container outside this session.

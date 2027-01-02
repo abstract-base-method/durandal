@@ -51,7 +51,7 @@ Durandal automatically scans `.agents/skills/<name>/SKILL.md` in the project and
 
 Skill discovery examines at most 4,096 directory entries and 256 skill candidates per scope, with a 30-second deadline.
 
-The model receives each discovered skill's name, description, and absolute path. When file tools are enabled, the agent can read a cataloged `SKILL.md` on demand without an approval prompt outside intelligent mode, including personal skills outside the project. It resolves relative references such as `references/checklist.md` from the skill directory. Referenced resources and other tool operations follow [normal permissions](hooks.md#configure-tool-access). The experimental `allowed-tools` field grants no permissions, and Durandal never runs bundled scripts automatically.
+The model receives each discovered skill's name, description and absolute path. Reading the full `SKILL.md` or a referenced resource follows [normal permissions](hooks.md#configure-tool-access). Personal skill paths outside the project require external-path authorization. The agent resolves relative references from the skill directory. The experimental `allowed-tools` field grants no permissions, and Durandal never runs bundled scripts automatically.
 
 ### While Durandal is working
 

@@ -7,6 +7,7 @@ import type { Directory, DirectoryEntry } from "@durandal/tools/core";
 import { localDirectories, SequentialFileWriter, textFile } from "@durandal/tools/core";
 import { DirectoryResults } from "../src/tools/core/directory-results.ts";
 import { gitPatterns } from "../src/tools/core/ignore-patterns.ts";
+import { protectedWrite, sensitivePath } from "../src/tools/core/protected-path.ts";
 import { nativeSearch } from "../src/tools/search-directory/native.ts";
 import { temporaryProject } from "./temporary-project.ts";
 
@@ -93,6 +94,76 @@ test("atomic writes respect existing write permissions and reserve live session 
     entries.push(name);
   assert.ok(!entries.some((name: string): boolean => name.includes(".durandal")));
   assert.equal(await readFile(database, "utf8"), "runtime-data");
+});
+
+test("sensitive and protected paths are classified independently of case", (): void => {
+  for (const name of [
+    ".ENV",
+    ".env.local",
+    ".aws/config",
+    "nested/.SSH/key",
+    "Credentials/config",
+    "secrets/.env.example",
+    ".env.local/.env.example",
+    "secret",
+    "ID_RSA",
+    "id_ed25519",
+    "config.PEM",
+    "config.key",
+    "file.p12",
+    "file.pfx",
+  ])
+    assert.ok(sensitivePath(join("/project", name)), name);
+  for (const name of [
+    ".ENV.EXAMPLE",
+    ".env.example/example",
+    "credentials.txt",
+    "secretary",
+    ".ssh-config",
+    "id_rsa.pub",
+  ])
+    assert.equal(sensitivePath(join("/project", name)), false, name);
+  for (const name of [
+    "AGENTS.md",
+    "nested/skill.MD",
+    "durandal.toml",
+    ".gitignore",
+    ".git",
+    ".Git/config",
+  ])
+    assert.ok(protectedWrite(join("/project", name)), name);
+  assert.equal(protectedWrite("/project/src/main.ts"), false);
+});
+
+test("file and directory mutations reject Git-ignored destinations before changing files", async (t: TestContext): Promise<void> => {
+  const root = await temporaryProject(t);
+  const rules = join(root, ".gitignore");
+  await writeFile(rules, "ignored.txt\nblocked/\nnested/hidden/\n");
+  const existing = join(root, "ignored.txt");
+  await writeFile(existing, "unchanged");
+  const writer = new SequentialFileWriter();
+  await assert.rejects(writer.write(existing, "changed"), /ignore rules/);
+  await assert.rejects(
+    writer.write(existing, (_current: string): string => {
+      assert.fail("An ignored file must not be read for a range edit.");
+    }),
+    /ignore rules/,
+  );
+  assert.equal(await readFile(existing, "utf8"), "unchanged");
+  await assert.rejects(localDirectories.create(join(root, "blocked"), false), /ignore rules/);
+  await assert.rejects(
+    localDirectories.create(join(root, "nested", "hidden"), true),
+    /ignore rules/,
+  );
+  await assert.rejects(stat(join(root, "blocked")), /ENOENT/);
+  await assert.rejects(stat(join(root, "nested")), /ENOENT/);
+
+  const late = join(root, "late.txt");
+  const changed = writer.write(rules, "late.txt\n");
+  const queued = writer.write(late, "must not be created");
+  await changed;
+  await assert.rejects(queued, /ignore rules/);
+  await assert.rejects(stat(late), /ENOENT/);
 });
 
 test("fallback search skips non-UTF-8 input and rejects invalid patterns even without files", async (t: TestContext): Promise<void> => {

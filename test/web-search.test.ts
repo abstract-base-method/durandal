@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { type TestContext, test } from "node:test";
+import type { Approvals } from "@durandal/hooks/approvals";
 import { cleanSearch } from "@durandal/tools";
 import type { ToolHookCall } from "@earendil-works/pi-durable";
 import { stripTerminalSequences } from "@earendil-works/pi-tui";
@@ -59,6 +60,33 @@ test("default permissions see edited arguments before any web requests or contai
   assert.deepEqual(prompted[1], { url });
   assert.deepEqual(requests, []);
   assert.deepEqual(await runtime.calls(), [["docker", "info"]]);
+});
+
+test("a search grant does not authorize credential-bearing queries", async (t: TestContext): Promise<void> => {
+  const requests = webFixture(t, (): Response => Response.json({ results: [] }));
+  const { chat, invoke } = await toolFixture(t, { web });
+  const scopes: unknown[] = [];
+  const secret = "api_key=unusual-secret";
+  const prompt: NonNullable<Approvals["prompt"]> = async (call, _signal, _agent, _base, scope) => {
+    scopes.push(scope);
+    if (scopes.length === 1) return "session-tool";
+    assert.equal(scope, "once");
+    assert.match(JSON.stringify(call.arguments), /\[CREDENTIAL\]/);
+    assert.doesNotMatch(JSON.stringify(call.arguments), /unusual-secret/);
+    assert.match(JSON.stringify(call.arguments), /search\.example\.org/);
+    return scopes.length === 3 ? "once" : "session-tool";
+  };
+  chat.permissions.prompt = prompt;
+  assert.equal(await invoke("web_search", { query }), "[]");
+  const count = requests.length;
+  assert.match(await invoke("web_search", { query: secret }), /Permission denied/);
+  assert.equal(requests.length, count);
+  assert.equal(await invoke("web_search", { query: secret }), "[]");
+  assert.equal(requests.at(-1)?.searchParams.get("q"), secret);
+  assert.match(await invoke("web_search", { query: secret }), /Permission denied/);
+  assert.equal(await invoke("web_search", { query }), "[]");
+  assert.deepEqual(scopes, [undefined, "once", "once", "once"]);
+  assert.equal(requests.length, count + 2);
 });
 
 test("configured search filters before limiting, normalizes hostnames and only exposes result fields", async (t: TestContext): Promise<void> => {

@@ -70,7 +70,7 @@ test("approval dialog defaults to denial and lets the user scope a session grant
     name: "copy_to_container",
     arguments: { path: "/tmp/note", container: "sandbox", target: "/note" },
   });
-  assert.match(frame(), /Session scope.*all containers and paths/);
+  assert.match(frame(), /Session scope.*this container and both paths/);
   terminal.input("\u001b");
   assert.equal(await transfer, "deny");
   const controller = new AbortController();
@@ -105,7 +105,7 @@ test("approval labels and error text show controls, bidi and default-ignorable c
   assert.equal(await pending, "deny");
 });
 
-test("external container execution offers only one-time approval and denial", async (t: TestContext): Promise<void> => {
+test("one-time approval scope excludes reusable grants", async (t: TestContext): Promise<void> => {
   const { terminal, tui, frame } = setup(t);
   const call = {
     type: "toolCall" as const,
@@ -137,4 +137,35 @@ test("custom tool approval displays structured path arguments", async (t: TestCo
   assert.match(screen, /"force": true/);
   terminal.input("\r");
   assert.equal(await pending, "deny");
+});
+
+test("protected path and web approval dialogs describe only the permitted scope", async (t: TestContext): Promise<void> => {
+  const { terminal, tui, frame } = setup(t);
+  const call = {
+    type: "toolCall" as const,
+    id: "call",
+    name: "read_file",
+    arguments: { path: "/project/.env" },
+  };
+  const restricted = requestApproval(tui, call, undefined, "root", "/project", undefined, "path");
+  terminal.input("\t");
+  assert.match(frame(), /only this path/);
+  assert.doesNotMatch(frame(), /Tab to change|all paths/);
+  terminal.input("\x1b[A");
+  terminal.input("\r");
+  assert.equal(await restricted, "session-path");
+  const query = requestApproval(
+    tui,
+    { ...call, name: "web_get", arguments: { url: "https://example.org", query: "Summary" } },
+    undefined,
+    "root",
+    undefined,
+    undefined,
+    "origin-query",
+  );
+  assert.match(frame(), /this origin, page queries only/);
+  assert.doesNotMatch(frame(), /all calls/);
+  terminal.input("\x1b[A");
+  terminal.input("\r");
+  assert.equal(await query, "session-tool");
 });
